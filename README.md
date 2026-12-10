@@ -1,6 +1,21 @@
 # Xpend
 
+[![Download Latest APK](https://img.shields.io/badge/Download-Xpend.apk-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/arbitcoper/Xpend/releases/latest/download/Xpend.apk)
+[![Latest Release](https://img.shields.io/github/v/release/arbitcoper/Xpend?style=for-the-badge&label=Release)](https://github.com/arbitcoper/Xpend/releases/latest)
+
 An Android personal finance and expense tracking app built with Kotlin and Jetpack Compose. Xpend automatically detects transactions from bank SMS and payment notifications, lets you confirm or categorize them from a quick overlay, and keeps your financial ledger local on your device.
+
+## Download & Installation
+
+- **Direct Download (Latest Release):** [Download Xpend.apk](https://github.com/arbitcoper/Xpend/releases/latest/download/Xpend.apk)
+- **All Releases:** [GitHub Releases](https://github.com/arbitcoper/Xpend/releases)
+
+### Install on Android (Android 8.0 / API 26+)
+
+1. Tap the **[Download Xpend.apk](https://github.com/arbitcoper/Xpend/releases/latest/download/Xpend.apk)** link on your Android device.
+2. Open the downloaded `Xpend.apk` file from your notifications or file manager.
+3. If prompted, allow your browser or file manager to **Install unknown apps**, then confirm **Install**.
+4. To upgrade later, download and install the newest `Xpend.apk` directly over your existing app—official releases use consistent signing so your local data is preserved.
 
 ## Features
 

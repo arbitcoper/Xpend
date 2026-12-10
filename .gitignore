@@ -43,9 +43,16 @@ captures/
 # VS Code
 .vscode/
 
-# Keystore files
+# Keystore & signing credentials
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.bks
+*.keystore.base64
+keystore.properties
+signing.properties
 
 # OS-specific files
 .DS_Store
