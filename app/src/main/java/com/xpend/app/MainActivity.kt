@@ -1,0 +1,233 @@
+package com.xpend.app
+
+import android.os.Bundle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xpend.app.data.prefs.ThemeMode
+import com.xpend.app.ui.XpendViewModel
+import com.xpend.app.ui.screens.*
+import com.xpend.app.ui.theme.XpendTheme
+import com.xpend.app.widget.XpendWidgetProvider
+
+class MainActivity : FragmentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val openAddFromWidget = intent?.getBooleanExtra(XpendWidgetProvider.EXTRA_OPEN_ADD, false) == true
+
+        setContent {
+            val vm: XpendViewModel = viewModel()
+            val settings by vm.settings.collectAsState()
+            val darkTheme = when (settings.themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+
+            var unlocked by remember(settings.biometricLock) {
+                mutableStateOf(!settings.biometricLock)
+            }
+
+            LaunchedEffect(settings.keepBackgroundMonitor) {
+                if (settings.keepBackgroundMonitor) {
+                    runCatching { com.xpend.app.detection.BackgroundMonitorService.start(this@MainActivity) }
+                }
+            }
+
+            LaunchedEffect(settings.biometricLock) {
+                if (settings.biometricLock && !unlocked) {
+                    promptBiometric(
+                        onSuccess = { unlocked = true },
+                        onFallback = { unlocked = true }
+                    )
+                }
+            }
+
+            XpendTheme(darkTheme = darkTheme) {
+                if (!unlocked) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Button(onClick = {
+                            promptBiometric(
+                                onSuccess = { unlocked = true },
+                                onFallback = { unlocked = true }
+                            )
+                        }) {
+                            Text("🔐 Unlock Xpend")
+                        }
+                    }
+                } else if (!settings.onboardingDone) {
+                    OnboardingScreen(onFinish = { vm.completeOnboarding() })
+                } else {
+                    XpendMainShell(vm = vm, openAddImmediately = openAddFromWidget)
+                }
+            }
+        }
+    }
+
+    private fun promptBiometric(onSuccess: () -> Unit, onFallback: () -> Unit) {
+        val manager = BiometricManager.from(this)
+        val canAuth = manager.canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        )
+        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+            onFallback()
+            return
+        }
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    onSuccess()
+                }
+            }
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Xpend")
+            .setSubtitle("Verify your identity to view your local ledger")
+            .setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+            .build()
+        prompt.authenticate(info)
+    }
+}
+
+@Composable
+private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var moreSubRoute by remember { mutableStateOf<String?>(null) }
+    var consumeAdd by remember { mutableStateOf(openAddImmediately) }
+    val reviewCount by vm.needsReviewCount.collectAsState()
+
+    // System Back Button: pop sub-screen first, then return to Activity tab before allowing exit
+    BackHandler(enabled = moreSubRoute != null) {
+        moreSubRoute = null
+    }
+    BackHandler(enabled = moreSubRoute == null && selectedTab != 0) {
+        selectedTab = 0
+    }
+
+    AnimatedContent(
+        targetState = moreSubRoute,
+        transitionSpec = {
+            if (targetState != null) {
+                (slideInHorizontally(tween(240)) { it / 5 } + fadeIn(tween(220)))
+                    .togetherWith(fadeOut(tween(150)))
+            } else {
+                fadeIn(tween(220))
+                    .togetherWith(slideOutHorizontally(tween(200)) { it / 5 } + fadeOut(tween(150)))
+            }
+        },
+        label = "shell_transition"
+    ) { activeSubRoute ->
+        if (activeSubRoute != null) {
+            Scaffold { inner ->
+                Box(modifier = Modifier.fillMaxSize().padding(inner)) {
+                    when (activeSubRoute) {
+                        "people" -> PeopleAndSplitsScreen(vm = vm, onBack = { moreSubRoute = null })
+                        "recurring" -> RecurringAndSubsScreen(vm = vm, onBack = { moreSubRoute = null })
+                        "goals" -> GoalsScreen(vm = vm, onBack = { moreSubRoute = null })
+                        "rules" -> MerchantRulesAndCategoriesScreen(vm = vm, onBack = { moreSubRoute = null })
+                        "export" -> ExportScreen(vm = vm, onBack = { moreSubRoute = null })
+                        "backup" -> BackupScreen(vm = vm, onBack = { moreSubRoute = null })
+                        "settings" -> SettingsScreen(
+                            vm = vm,
+                            onBack = { moreSubRoute = null },
+                            onOpenOnboarding = {
+                                moreSubRoute = null
+                                vm.updateSettings { it.copy(onboardingDone = false) }
+                            }
+                        )
+                        "privacy" -> PrivacyScreen(onBack = { moreSubRoute = null })
+                    }
+                }
+            }
+        } else {
+            Scaffold(
+                bottomBar = {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ) {
+                        NavigationBarItem(
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                            icon = {
+                                BadgedBox(badge = {
+                                    if (reviewCount > 0) Badge { Text(reviewCount.toString()) }
+                                }) {
+                                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Activity")
+                                }
+                            },
+                            label = { Text("Activity") }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            icon = { Icon(Icons.Default.PieChart, contentDescription = "Reports") },
+                            label = { Text("Reports") }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
+                            icon = { Icon(Icons.Default.TrackChanges, contentDescription = "Budgets") },
+                            label = { Text("Budgets") }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 3,
+                            onClick = { selectedTab = 3 },
+                            icon = { Icon(Icons.Default.AccountBalance, contentDescription = "Accounts") },
+                            label = { Text("Accounts") }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 4,
+                            onClick = { selectedTab = 4 },
+                            icon = { Icon(Icons.Default.Menu, contentDescription = "More") },
+                            label = { Text("More") }
+                        )
+                    }
+                }
+            ) { inner ->
+                Crossfade(
+                    targetState = selectedTab,
+                    animationSpec = tween(durationMillis = 90),
+                    modifier = Modifier.fillMaxSize().padding(inner),
+                    label = "tab_transition"
+                ) { tab ->
+                    when (tab) {
+                        0 -> ActivityScreen(vm = vm, openAddImmediately = consumeAdd, onAddConsumed = { consumeAdd = false })
+                        1 -> ReportsScreen(vm = vm)
+                        2 -> BudgetsScreen(vm = vm)
+                        3 -> AccountsScreen(vm = vm)
+                        4 -> MoreHubScreen(vm = vm, onNavigate = { moreSubRoute = it })
+                    }
+                }
+            }
+        }
+    }
+}

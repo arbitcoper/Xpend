@@ -1,0 +1,145 @@
+package com.xpend.app.data.repo
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.xpend.app.data.db.*
+import com.xpend.app.widget.XpendWidgetProvider
+import kotlinx.coroutines.flow.Flow
+
+class XpendRepository(
+    private val db: XpendDatabase,
+    private val appContext: Context
+) {
+    val accounts: Flow<List<AccountEntity>> = db.accountDao().observeAll()
+    val categories: Flow<List<CategoryEntity>> = db.categoryDao().observeAll()
+    val transactions: Flow<List<TransactionEntity>> = db.transactionDao().observeAll()
+    val needsReviewTransactions: Flow<List<TransactionEntity>> = db.transactionDao().observeNeedsReview()
+    val needsReviewCount: Flow<Int> = db.transactionDao().observeNeedsReviewCount()
+    val budgets: Flow<List<BudgetEntity>> = db.budgetDao().observeAll()
+    val merchantRules: Flow<List<MerchantRuleEntity>> = db.merchantRuleDao().observeAll()
+    val people: Flow<List<PersonEntity>> = db.personDao().observeAll()
+    val splitRecords: Flow<List<SplitRecordEntity>> = db.splitRecordDao().observeAll()
+    val recurringRules: Flow<List<RecurringRuleEntity>> = db.recurringRuleDao().observeAll()
+    val subscriptions: Flow<List<SubscriptionEntity>> = db.subscriptionDao().observeAll()
+    val savingsGoals: Flow<List<SavingsGoalEntity>> = db.savingsGoalDao().observeAll()
+    val tags: Flow<List<TagEntity>> = db.tagDao().observeAll()
+
+    suspend fun addTransaction(tx: TransactionEntity): Long {
+        val id = db.withTransaction {
+            val insertedId = db.transactionDao().insert(tx)
+            applyBalanceEffect(tx, sign = 1)
+            tx.categoryId?.let { db.categoryDao().incrementUsage(it) }
+            insertedId
+        }
+        XpendWidgetProvider.requestUpdate(appContext)
+        return id
+    }
+
+    suspend fun updateTransaction(oldTx: TransactionEntity, newTx: TransactionEntity) {
+        db.withTransaction {
+            applyBalanceEffect(oldTx, sign = -1)
+            db.transactionDao().update(newTx)
+            applyBalanceEffect(newTx, sign = 1)
+            if (newTx.categoryId != null && newTx.categoryId != oldTx.categoryId) {
+                db.categoryDao().incrementUsage(newTx.categoryId)
+            }
+        }
+        XpendWidgetProvider.requestUpdate(appContext)
+    }
+
+    suspend fun deleteTransaction(tx: TransactionEntity) {
+        db.withTransaction {
+            applyBalanceEffect(tx, sign = -1)
+            db.transactionDao().delete(tx)
+        }
+        XpendWidgetProvider.requestUpdate(appContext)
+    }
+
+    private suspend fun applyBalanceEffect(tx: TransactionEntity, sign: Int) {
+        val delta = tx.amountPaise * sign
+        when (tx.type) {
+            TransactionType.EXPENSE -> {
+                val acc = db.accountDao().getById(tx.accountId) ?: return
+                // Credit card spending increases card outstanding (negative balance or debt tracked cleanly as negative)
+                db.accountDao().adjustBalance(acc.id, -delta)
+            }
+            TransactionType.INCOME -> {
+                db.accountDao().adjustBalance(tx.accountId, delta)
+            }
+            TransactionType.TRANSFER -> {
+                val toId = tx.toAccountId
+                if (toId != null && toId != tx.accountId) {
+                    db.accountDao().adjustBalance(tx.accountId, -delta)
+                    db.accountDao().adjustBalance(toId, delta)
+                }
+            }
+        }
+    }
+
+    suspend fun saveAccount(account: AccountEntity): Long {
+        val id = db.accountDao().insert(account)
+        XpendWidgetProvider.requestUpdate(appContext)
+        return id
+    }
+    suspend fun updateAccount(account: AccountEntity) {
+        db.accountDao().update(account)
+        XpendWidgetProvider.requestUpdate(appContext)
+    }
+    suspend fun deleteAccount(account: AccountEntity) {
+        db.withTransaction {
+            val txCount = db.transactionDao().countForAccount(account.id)
+            if (txCount > 0) {
+                // Archive instead of leaving orphaned transactions
+                db.accountDao().update(account.copy(isArchived = true))
+            } else {
+                db.accountDao().delete(account)
+            }
+        }
+        XpendWidgetProvider.requestUpdate(appContext)
+    }
+
+    suspend fun saveCategory(category: CategoryEntity): Long = db.categoryDao().insert(category)
+    suspend fun deleteCategoryAndReassign(category: CategoryEntity, fallbackCategoryId: Long?) {
+        db.withTransaction {
+            db.transactionDao().reassignCategory(category.id, fallbackCategoryId)
+            db.categoryDao().delete(category)
+        }
+    }
+
+    suspend fun saveBudget(budget: BudgetEntity): Long = db.budgetDao().insert(budget)
+    suspend fun deleteBudget(budget: BudgetEntity) = db.budgetDao().delete(budget)
+
+    suspend fun saveMerchantRule(rule: MerchantRuleEntity): Long = db.merchantRuleDao().insert(rule)
+    suspend fun deleteMerchantRule(rule: MerchantRuleEntity) = db.merchantRuleDao().delete(rule)
+
+    suspend fun savePerson(person: PersonEntity): Long = db.personDao().insert(person)
+    suspend fun deletePerson(person: PersonEntity) {
+        db.withTransaction {
+            db.splitRecordDao().deleteForPerson(person.id)
+            db.personDao().delete(person)
+        }
+    }
+
+    suspend fun saveSplitRecord(record: SplitRecordEntity): Long = db.splitRecordDao().insert(record)
+    suspend fun deleteSplitRecord(record: SplitRecordEntity) = db.splitRecordDao().delete(record)
+
+    suspend fun saveRecurringRule(rule: RecurringRuleEntity): Long = db.recurringRuleDao().insert(rule)
+    suspend fun deleteRecurringRule(rule: RecurringRuleEntity) = db.recurringRuleDao().delete(rule)
+
+    suspend fun saveSubscription(sub: SubscriptionEntity): Long = db.subscriptionDao().insert(sub)
+    suspend fun deleteSubscription(sub: SubscriptionEntity) = db.subscriptionDao().delete(sub)
+
+    suspend fun saveGoal(goal: SavingsGoalEntity): Long = db.savingsGoalDao().insert(goal)
+    suspend fun deleteGoal(goal: SavingsGoalEntity) = db.savingsGoalDao().delete(goal)
+
+    suspend fun saveTag(tag: TagEntity): Long = db.tagDao().insert(tag)
+    suspend fun deleteTag(tag: TagEntity) = db.tagDao().delete(tag)
+
+    suspend fun getAllTransactionsInRange(startMillis: Long, endMillis: Long): List<TransactionEntity> =
+        db.transactionDao().getInRange(startMillis, endMillis)
+
+    suspend fun getAllAccounts(): List<AccountEntity> = db.accountDao().getAll()
+    suspend fun getAllCategories(): List<CategoryEntity> = db.categoryDao().getAll()
+    suspend fun getAllBudgets(): List<BudgetEntity> = db.budgetDao().getAll()
+    suspend fun getAllMerchantRules(): List<MerchantRuleEntity> = db.merchantRuleDao().getAll()
+}

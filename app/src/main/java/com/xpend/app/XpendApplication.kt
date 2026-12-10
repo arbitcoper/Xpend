@@ -1,0 +1,38 @@
+package com.xpend.app
+
+import android.app.Application
+import com.xpend.app.data.db.XpendDatabase
+import com.xpend.app.data.prefs.XpendPreferences
+import com.xpend.app.data.repo.XpendRepository
+import com.xpend.app.detection.BackgroundMonitorService
+import com.xpend.app.worker.NotificationHelper
+import com.xpend.app.worker.XpendScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+class XpendApplication : Application() {
+    lateinit var database: XpendDatabase
+        private set
+    lateinit var preferences: XpendPreferences
+        private set
+    lateinit var repository: XpendRepository
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        database = XpendDatabase.getInstance(this)
+        preferences = XpendPreferences(this)
+        repository = XpendRepository(database, this)
+
+        NotificationHelper.createChannels(this)
+        XpendScheduler.scheduleAll(this)
+        if (preferences.settings.value.keepBackgroundMonitor) {
+            runCatching { BackgroundMonitorService.start(this) }
+        }
+
+        CoroutineScope(Dispatchers.IO).launch {
+            XpendDatabase.seedDefaults(database)
+        }
+    }
+}
