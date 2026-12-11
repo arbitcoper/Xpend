@@ -1,7 +1,7 @@
 package com.xpend.app.ui.screens
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -21,12 +21,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xpend.app.data.db.*
 import com.xpend.app.ui.XpendViewModel
+import com.xpend.app.ui.components.ConfirmDeleteSheet
 import com.xpend.app.ui.components.XpendCard
 import com.xpend.app.ui.components.XpendPill
 import com.xpend.app.ui.components.categoryEmoji
@@ -59,6 +62,7 @@ fun ActivityScreen(
     var showAddSheet by remember { mutableStateOf(false) }
     var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }
     var showReviewSheet by remember { mutableStateOf(false) }
+    var pendingDeleteTx by remember { mutableStateOf<TransactionEntity?>(null) }
 
     LaunchedEffect(openAddImmediately) {
         if (openAddImmediately) {
@@ -68,17 +72,28 @@ fun ActivityScreen(
     }
 
     val accountsTotalPaise = remember(accounts) { accounts.sumOf { it.balancePaise } }
-    val splitsNetPaise = remember(splits) {
-        splits.sumOf { rec ->
-            when (rec.direction) {
-                SplitDirection.OWES_YOU -> rec.amountPaise
-                SplitDirection.SETTLEMENT_IN -> -rec.amountPaise
-                SplitDirection.YOU_OWE -> -rec.amountPaise
-                SplitDirection.SETTLEMENT_OUT -> rec.amountPaise
+    val (splitsNetPaise, youOweNetPaise) = remember(people, splits) {
+        var totalNet = 0L
+        var totalYouOwe = 0L
+        val byPerson = splits.groupBy { it.personId }
+        for ((_, pSplits) in byPerson) {
+            val pNet = pSplits.sumOf { rec ->
+                when (rec.direction) {
+                    SplitDirection.OWES_YOU -> rec.amountPaise
+                    SplitDirection.SETTLEMENT_IN -> -rec.amountPaise
+                    SplitDirection.YOU_OWE -> -rec.amountPaise
+                    SplitDirection.SETTLEMENT_OUT -> rec.amountPaise
+                }
             }
+            totalNet += pNet
+            if (pNet < 0L) totalYouOwe += (-pNet)
         }
+        totalNet to totalYouOwe
     }
     val netWorthPaise = accountsTotalPaise + splitsNetPaise
+    // Money currently with me that actually belongs to me: Accounts - what I owe others (excluding what others owe me)
+    val myMoneyPaise = accountsTotalPaise - youOweNetPaise
+
     val monthStart = remember { FormatUtils.startOfMonthMillis() }
     val monthSpentPaise = remember(transactions) {
         transactions.filter { it.type == TransactionType.EXPENSE && it.timestamp >= monthStart }
@@ -89,15 +104,17 @@ fun ActivityScreen(
         transactions.filter { tx ->
             if (showReviewOnly && !tx.needsReview) return@filter false
             if (filterType != null && tx.type != filterType) return@filter false
-            if (filterCategoryId != null && tx.categoryId != filterCategoryId) return@filter false
+            if (filterCategoryId != null && tx.categoryId != filterCategoryId && tx.secondaryCategoryId != filterCategoryId) return@filter false
             if (filterAccountId != null && tx.accountId != filterAccountId) return@filter false
             if (searchQuery.isNotBlank()) {
                 val q = searchQuery.trim().lowercase()
                 val catName = tx.categoryId?.let { categoryMap[it]?.name.orEmpty() }.orEmpty()
+                val secCatName = tx.secondaryCategoryId?.let { categoryMap[it]?.name.orEmpty() }.orEmpty()
                 val matches = tx.merchantName.lowercase().contains(q) ||
                     tx.description.lowercase().contains(q) ||
                     tx.note.lowercase().contains(q) ||
-                    catName.lowercase().contains(q)
+                    catName.lowercase().contains(q) ||
+                    secCatName.lowercase().contains(q)
                 if (!matches) return@filter false
             }
             true
@@ -155,7 +172,7 @@ fun ActivityScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = FormatUtils.formatCurrency(netWorthPaise),
-                                fontSize = 24.sp,
+                                fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (netWorthPaise < 0L) XpendColors.Danger else MaterialTheme.colorScheme.onSurface
                             )
@@ -170,8 +187,27 @@ fun ActivityScreen(
                         Column(horizontalAlignment = Alignment.End) {
                             Text("THIS MONTH", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.8.sp)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(FormatUtils.formatCurrency(monthSpentPaise), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = XpendColors.AccentCyan)
+                            Text(FormatUtils.formatCurrency(monthSpentPaise), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = XpendColors.AccentCyan)
                         }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("MY MONEY (WITH ME)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.7.sp)
+                            Text("Accounts − What I owe", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            text = FormatUtils.formatCurrency(myMoneyPaise),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (myMoneyPaise < 0L) XpendColors.Danger else XpendColors.Positive
+                        )
                     }
                 }
             }
@@ -208,7 +244,16 @@ fun ActivityScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search merchant, note, category...") },
+                    placeholder = {
+                        Text(
+                            "Search merchant, note, category...",
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    textStyle = TextStyle(fontSize = 14.sp),
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -218,6 +263,7 @@ fun ActivityScreen(
                         }
                     },
                     singleLine = true,
+                    maxLines = 1,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -289,10 +335,12 @@ fun ActivityScreen(
                     }
                     items(dayTxs, key = { it.id }) { tx ->
                         val cat = tx.categoryId?.let { categoryMap[it] }
+                        val secCat = tx.secondaryCategoryId?.let { categoryMap[it] }
                         val acc = accountMap[tx.accountId]
                         TransactionRowCard(
                             tx = tx,
                             category = cat,
+                            secondaryCategory = secCat,
                             account = acc,
                             onClick = { editingTx = tx; showAddSheet = true },
                             onQuickConfirm = { vm.confirmTransaction(tx) }
@@ -318,8 +366,8 @@ fun ActivityScreen(
             },
             onDelete = editingTx?.let { old ->
                 {
-                    vm.deleteTransaction(old)
                     showAddSheet = false
+                    pendingDeleteTx = old
                 }
             }
         )
@@ -331,114 +379,19 @@ fun ActivityScreen(
             categories = categories,
             accounts = accounts,
             onConfirm = { tx, newTx -> vm.updateTransaction(tx, newTx.copy(needsReview = false)) },
-            onDiscard = { tx -> vm.deleteTransaction(tx) },
+            onDiscard = { tx -> pendingDeleteTx = tx },
             onDismiss = { showReviewSheet = false }
         )
     }
-}
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NeedsReviewQueueSheet(
-    items: List<TransactionEntity>,
-    categories: List<CategoryEntity>,
-    accounts: List<AccountEntity>,
-    onConfirm: (TransactionEntity, TransactionEntity) -> Unit,
-    onDiscard: (TransactionEntity) -> Unit,
-    onDismiss: () -> Unit
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("🤔 Needs Review (${items.size})", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Confirm what kind of payment each auto-detected alert was, or discard it.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            items.forEach { tx ->
-                var selectedType by remember(tx.id) { mutableStateOf(tx.type) }
-                var selectedCatId by remember(tx.id) { mutableStateOf(tx.categoryId) }
-                var selectedToAccId by remember(tx.id) {
-                    mutableStateOf(tx.toAccountId ?: accounts.firstOrNull { it.id != tx.accountId }?.id)
-                }
-
-                XpendCard(containerColor = MaterialTheme.colorScheme.surfaceVariant) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(tx.merchantName, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text(FormatUtils.formatTime(tx.timestamp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(FormatUtils.formatCurrency(tx.amountPaise), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TransactionType.entries.forEach { t ->
-                            val lbl = when (t) {
-                                TransactionType.EXPENSE -> "💸 Expense"
-                                TransactionType.INCOME -> "💰 Income"
-                                TransactionType.TRANSFER -> "🔄 Self Transfer"
-                            }
-                            FilterChip(selected = selectedType == t, onClick = { selectedType = t }, label = { Text(lbl, fontSize = 12.sp) })
-                        }
-                    }
-                    if (selectedType == TransactionType.TRANSFER) {
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            accounts.filter { it.id != tx.accountId }.forEach { acc ->
-                                FilterChip(
-                                    selected = selectedToAccId == acc.id,
-                                    onClick = { selectedToAccId = acc.id },
-                                    label = { Text("→ 🏦 ${acc.name}", fontSize = 11.sp) }
-                                )
-                            }
-                        }
-                    } else {
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            categories.take(8).forEach { cat ->
-                                FilterChip(
-                                    selected = selectedCatId == cat.id,
-                                    onClick = { selectedCatId = cat.id },
-                                    label = { Text("${categoryEmoji(cat.iconKey, cat.name)} ${cat.name}", fontSize = 11.sp) }
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val transferBlocked = selectedType == TransactionType.TRANSFER && (selectedToAccId == null || selectedToAccId == tx.accountId)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onDiscard(tx) }, modifier = Modifier.weight(1f)) {
-                            Text("Discard", color = XpendColors.Danger)
-                        }
-                        Button(
-                            enabled = !transferBlocked,
-                            onClick = {
-                                onConfirm(
-                                    tx,
-                                    tx.copy(
-                                        type = selectedType,
-                                        categoryId = if (selectedType == TransactionType.TRANSFER) null else selectedCatId,
-                                        toAccountId = if (selectedType == TransactionType.TRANSFER) selectedToAccId else null
-                                    )
-                                )
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Confirm ✓") }
-                    }
-                }
-            }
-        }
+    pendingDeleteTx?.let { txToDelete ->
+        ConfirmDeleteSheet(
+            title = "Move to Trash?",
+            message = "\"${txToDelete.merchantName}\" (${FormatUtils.formatCurrency(txToDelete.amountPaise)}) will be moved to Trash for 30 days and its balance effect will be reversed.",
+            confirmLabel = "Move to Trash",
+            onDismiss = { pendingDeleteTx = null },
+            onConfirm = { vm.deleteTransaction(txToDelete) }
+        )
     }
 }
 
@@ -446,6 +399,7 @@ private fun NeedsReviewQueueSheet(
 private fun TransactionRowCard(
     tx: TransactionEntity,
     category: CategoryEntity?,
+    secondaryCategory: CategoryEntity?,
     account: AccountEntity?,
     onClick: () -> Unit,
     onQuickConfirm: () -> Unit
@@ -465,30 +419,28 @@ private fun TransactionRowCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = tx.merchantName,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    maxLines = 1
+                )
+                if (tx.note.isNotBlank()) {
                     Text(
-                        text = tx.merchantName,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        maxLines = 1
+                        text = tx.note,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
                     )
-                    if (tx.note.isNotBlank()) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "· ${tx.note}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                val meta = buildString {
+                val catLabel = buildString {
                     append(category?.name ?: if (tx.type == TransactionType.TRANSFER) "Transfer" else "Uncategorized")
+                    if (secondaryCategory != null) append(" + ${secondaryCategory.name}")
                     if (account != null) append(" · ${account.name}")
                     append(" · ${FormatUtils.formatTime(tx.timestamp)}")
                 }
-                Text(meta, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(catLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
@@ -524,6 +476,136 @@ private fun TransactionRowCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun NeedsReviewQueueSheet(
+    items: List<TransactionEntity>,
+    categories: List<CategoryEntity>,
+    accounts: List<AccountEntity>,
+    onConfirm: (TransactionEntity, TransactionEntity) -> Unit,
+    onDiscard: (TransactionEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("🤔 Needs Review (${items.size})", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Confirm what kind of payment each auto-detected alert was, or move it to Trash.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            items.forEach { tx ->
+                var selectedType by remember(tx.id) { mutableStateOf(tx.type) }
+                var selectedCatId by remember(tx.id) { mutableStateOf(tx.categoryId) }
+                var catDropdownOpen by remember(tx.id) { mutableStateOf(false) }
+                var selectedToAccId by remember(tx.id) {
+                    mutableStateOf(tx.toAccountId ?: accounts.firstOrNull { it.id != tx.accountId }?.id)
+                }
+                val selectedCat = categories.firstOrNull { it.id == selectedCatId }
+
+                XpendCard(containerColor = MaterialTheme.colorScheme.surfaceVariant) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(tx.merchantName, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(FormatUtils.formatTime(tx.timestamp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(FormatUtils.formatCurrency(tx.amountPaise), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TransactionType.entries.forEach { t ->
+                            val lbl = when (t) {
+                                TransactionType.EXPENSE -> "💸 Expense"
+                                TransactionType.INCOME -> "💰 Income"
+                                TransactionType.TRANSFER -> "🔄 Self Transfer"
+                            }
+                            FilterChip(selected = selectedType == t, onClick = { selectedType = t }, label = { Text(lbl, fontSize = 12.sp) })
+                        }
+                    }
+                    if (selectedType == TransactionType.TRANSFER) {
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            accounts.filter { it.id != tx.accountId }.forEach { acc ->
+                                FilterChip(
+                                    selected = selectedToAccId == acc.id,
+                                    onClick = { selectedToAccId = acc.id },
+                                    label = { Text("→ 🏦 ${acc.name}", fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                                    .clickable { catDropdownOpen = true }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = selectedCat?.let { "${categoryEmoji(it.iconKey, it.name)} ${it.name}" } ?: "Select Category",
+                                    fontSize = 13.sp
+                                )
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                            }
+                            DropdownMenu(expanded = catDropdownOpen, onDismissRequest = { catDropdownOpen = false }) {
+                                categories.forEach { cat ->
+                                    DropdownMenuItem(
+                                        text = { Text("${categoryEmoji(cat.iconKey, cat.name)} ${cat.name}") },
+                                        onClick = {
+                                            selectedCatId = cat.id
+                                            catDropdownOpen = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val transferBlocked = selectedType == TransactionType.TRANSFER && (selectedToAccId == null || selectedToAccId == tx.accountId)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onDiscard(tx) }, modifier = Modifier.weight(1f)) {
+                            Text("Trash", color = XpendColors.Danger)
+                        }
+                        Button(
+                            enabled = !transferBlocked,
+                            onClick = {
+                                onConfirm(
+                                    tx,
+                                    tx.copy(
+                                        type = selectedType,
+                                        categoryId = if (selectedType == TransactionType.TRANSFER) null else selectedCatId,
+                                        toAccountId = if (selectedType == TransactionType.TRANSFER) selectedToAccId else null
+                                    )
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Confirm ✓") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun TransactionEditorSheet(
     initial: TransactionEntity?,
     accounts: List<AccountEntity>,
@@ -540,9 +622,16 @@ fun TransactionEditorSheet(
     var merchant by remember { mutableStateOf(initial?.merchantName ?: "") }
     var note by remember { mutableStateOf(initial?.note ?: "") }
     var categoryId by remember { mutableStateOf(initial?.categoryId ?: categories.firstOrNull()?.id) }
+    var secondaryCategoryId by remember { mutableStateOf(initial?.secondaryCategoryId) }
     var accountId by remember { mutableStateOf(initial?.accountId ?: accounts.firstOrNull()?.id ?: 1L) }
     var toAccountId by remember { mutableStateOf(initial?.toAccountId ?: accounts.getOrNull(1)?.id) }
     var personId by remember { mutableStateOf(initial?.personId) }
+
+    var primaryDropdownOpen by remember { mutableStateOf(false) }
+    var secondaryDropdownOpen by remember { mutableStateOf(false) }
+
+    val primaryCat = categories.firstOrNull { it.id == categoryId }
+    val secondaryCat = categories.firstOrNull { it.id == secondaryCategoryId }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -554,6 +643,7 @@ fun TransactionEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -570,7 +660,7 @@ fun TransactionEditorSheet(
                 )
                 if (onDelete != null) {
                     TextButton(onClick = onDelete) {
-                        Text("Delete", color = XpendColors.Danger, fontWeight = FontWeight.SemiBold)
+                        Text("Trash", color = XpendColors.Danger, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -610,8 +700,10 @@ fun TransactionEditorSheet(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text("Note (optional)") },
-                singleLine = true,
+                label = { Text("Notes (multi-line supported)") },
+                singleLine = false,
+                minLines = 2,
+                maxLines = 5,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -639,14 +731,81 @@ fun TransactionEditorSheet(
                     }
                 }
             } else {
-                Text("CATEGORY", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    categories.forEach { cat ->
-                        FilterChip(
-                            selected = categoryId == cat.id,
-                            onClick = { categoryId = cat.id },
-                            label = { Text("${categoryEmoji(cat.iconKey, cat.name)} ${cat.name}") }
-                        )
+                Text("CATEGORIES (PRIMARY & OPTIONAL SECONDARY)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                                .clickable { primaryDropdownOpen = true }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = primaryCat?.let { "${categoryEmoji(it.iconKey, it.name)} ${it.name}" } ?: "Primary",
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                        }
+                        DropdownMenu(expanded = primaryDropdownOpen, onDismissRequest = { primaryDropdownOpen = false }) {
+                            categories.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text("${categoryEmoji(cat.iconKey, cat.name)} ${cat.name}") },
+                                    onClick = {
+                                        categoryId = cat.id
+                                        if (secondaryCategoryId == cat.id) secondaryCategoryId = null
+                                        primaryDropdownOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                                .clickable { secondaryDropdownOpen = true }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = secondaryCat?.let { "${categoryEmoji(it.iconKey, it.name)} ${it.name}" } ?: "+ 2nd (Opt)",
+                                fontSize = 13.sp,
+                                color = if (secondaryCat != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                        }
+                        DropdownMenu(expanded = secondaryDropdownOpen, onDismissRequest = { secondaryDropdownOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("None") },
+                                onClick = {
+                                    secondaryCategoryId = null
+                                    secondaryDropdownOpen = false
+                                }
+                            )
+                            categories.filter { it.id != categoryId }.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text("${categoryEmoji(cat.iconKey, cat.name)} ${cat.name}") },
+                                    onClick = {
+                                        secondaryCategoryId = cat.id
+                                        secondaryDropdownOpen = false
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -689,6 +848,7 @@ fun TransactionEditorSheet(
                             merchantName = merchant.ifBlank { type.name },
                             note = note.trim(),
                             categoryId = if (type == TransactionType.TRANSFER) null else categoryId,
+                            secondaryCategoryId = if (type == TransactionType.TRANSFER) null else secondaryCategoryId,
                             accountId = accountId,
                             toAccountId = if (type == TransactionType.TRANSFER) toAccountId else null,
                             personId = personId,

@@ -63,6 +63,7 @@ fun MoreHubScreen(
         item { HubItem("🏷️", Color(0xFFF97316), "Merchant Rules & Categories", "Auto-tidy merchant names & custom categories") { onNavigate("rules") } }
         item { HubItem("📄", Color(0xFF06B6D4), "Export Data (CSV, Excel, PDF)", "Save or share printable statements anytime") { onNavigate("export") } }
         item { HubItem("☁️", Color(0xFF3B82F6), "Google Drive & Local Backup", "Save to Xpend_bak, restore via Drive link (Merge/Overwrite)") { onNavigate("backup") } }
+        item { HubItem("🗑️", Color(0xFFEF4444), "Trash (30-Day Recovery)", "Restore deleted transactions or remove forever") { onNavigate("trash") } }
         item { HubItem("⚙️", Color(0xFFA855F7), "Auto-Detect, Reports & Theme", "SMS, notifications, scheduled reports & biometric lock") { onNavigate("settings") } }
         item { HubItem("🛡️", Color(0xFF22C55E), "Privacy by Design", "100% offline local ledger · Zero cloud · Zero ads") { onNavigate("privacy") } }
     }
@@ -235,6 +236,7 @@ fun BackupScreen(vm: XpendViewModel, onBack: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .imePadding()
             .padding(horizontal = 16.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -481,5 +483,99 @@ fun PrivacyScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+fun TrashScreen(vm: XpendViewModel, onBack: () -> Unit) {
+    val trash by vm.trashTransactions.collectAsState()
+    var confirmPermanent by remember { mutableStateOf<com.xpend.app.data.db.TransactionEntity?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            Column {
+                Text("XPEND · 30-DAY RECOVERY", fontSize = 10.sp, letterSpacing = 1.sp, color = XpendColors.Danger, fontWeight = FontWeight.Bold)
+                Text("🗑️ Trash (${trash.size})", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (trash.isEmpty()) {
+            XpendCard {
+                Text("Trash is empty", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Deleted transactions stay here for 30 days so you can restore them anytime.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 32.dp)
+            ) {
+                items(trash.size, key = { trash[it].id }) { index ->
+                    val tx = trash[index]
+                    val deletedAt = tx.deletedAt ?: System.currentTimeMillis()
+                    val daysElapsed = ((System.currentTimeMillis() - deletedAt) / (24L * 60 * 60 * 1000)).toInt()
+                    val daysLeft = (30 - daysElapsed).coerceIn(0, 30)
+                    XpendCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(tx.merchantName, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                Text(
+                                    "${FormatUtils.formatDate(tx.timestamp)} · $daysLeft day(s) left",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                FormatUtils.formatCurrency(tx.amountPaise),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { confirmPermanent = tx },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Delete Forever", color = XpendColors.Danger, fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = { vm.restoreTransaction(tx) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Restore ↺", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    confirmPermanent?.let { tx ->
+        com.xpend.app.ui.components.ConfirmDeleteSheet(
+            title = "Delete Forever?",
+            message = "Permanently remove \"${tx.merchantName}\" (${FormatUtils.formatCurrency(tx.amountPaise)})? This cannot be undone.",
+            confirmLabel = "Delete Forever",
+            onDismiss = { confirmPermanent = null },
+            onConfirm = { vm.permanentlyDeleteTransaction(tx) }
+        )
     }
 }

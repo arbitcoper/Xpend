@@ -64,25 +64,28 @@ interface CategoryDao {
 
 @Dao
 interface TransactionDao {
-    @Query("SELECT * FROM transactions ORDER BY timestamp DESC")
+    @Query("SELECT * FROM transactions WHERE isDeleted = 0 ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE needsReview = 1 ORDER BY timestamp DESC")
+    @Query("SELECT * FROM transactions WHERE isDeleted = 0 AND needsReview = 1 ORDER BY timestamp DESC")
     fun observeNeedsReview(): Flow<List<TransactionEntity>>
 
-    @Query("SELECT COUNT(*) FROM transactions WHERE needsReview = 1")
+    @Query("SELECT COUNT(*) FROM transactions WHERE isDeleted = 0 AND needsReview = 1")
     fun observeNeedsReviewCount(): Flow<Int>
+
+    @Query("SELECT * FROM transactions WHERE isDeleted = 1 ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<TransactionEntity>>
 
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getById(id: Long): TransactionEntity?
 
-    @Query("SELECT * FROM transactions WHERE timestamp BETWEEN :startMillis AND :endMillis ORDER BY timestamp DESC")
+    @Query("SELECT * FROM transactions WHERE isDeleted = 0 AND timestamp BETWEEN :startMillis AND :endMillis ORDER BY timestamp DESC")
     suspend fun getInRange(startMillis: Long, endMillis: Long): List<TransactionEntity>
 
-    @Query("SELECT * FROM transactions WHERE fingerprint = :fingerprint AND ABS(timestamp - :timestamp) <= :windowMillis LIMIT 1")
+    @Query("SELECT * FROM transactions WHERE isDeleted = 0 AND fingerprint = :fingerprint AND ABS(timestamp - :timestamp) <= :windowMillis LIMIT 1")
     suspend fun findRecentDuplicate(fingerprint: String, timestamp: Long, windowMillis: Long): TransactionEntity?
 
-    @Query("SELECT * FROM transactions WHERE amountPaise = :amountPaise AND ABS(timestamp - :timestamp) <= :windowMillis AND source != :excludeSource LIMIT 1")
+    @Query("SELECT * FROM transactions WHERE isDeleted = 0 AND amountPaise = :amountPaise AND ABS(timestamp - :timestamp) <= :windowMillis AND source != :excludeSource LIMIT 1")
     suspend fun findCrossSourceMatch(amountPaise: Long, timestamp: Long, windowMillis: Long, excludeSource: TransactionSource): TransactionEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -94,10 +97,13 @@ interface TransactionDao {
     @Delete
     suspend fun delete(tx: TransactionEntity)
 
+    @Query("DELETE FROM transactions WHERE isDeleted = 1 AND deletedAt IS NOT NULL AND deletedAt < :cutoffMillis")
+    suspend fun purgeExpiredTrash(cutoffMillis: Long)
+
     @Query("UPDATE transactions SET categoryId = :newCategoryId WHERE categoryId = :oldCategoryId")
     suspend fun reassignCategory(oldCategoryId: Long, newCategoryId: Long?)
 
-    @Query("SELECT COUNT(*) FROM transactions WHERE accountId = :accountId OR toAccountId = :accountId")
+    @Query("SELECT COUNT(*) FROM transactions WHERE isDeleted = 0 AND (accountId = :accountId OR toAccountId = :accountId)")
     suspend fun countForAccount(accountId: Long): Int
 }
 

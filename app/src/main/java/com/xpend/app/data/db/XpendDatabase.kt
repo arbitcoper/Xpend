@@ -6,7 +6,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 import androidx.room.withTransaction
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.sync.withLock
 
 class XpendTypeConverters {
@@ -46,7 +48,7 @@ class XpendTypeConverters {
         SavingsGoalEntity::class,
         TagEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(XpendTypeConverters::class)
@@ -73,8 +75,17 @@ abstract class XpendDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transactions ADD COLUMN secondaryCategoryId INTEGER")
+                db.execSQL("ALTER TABLE transactions ADD COLUMN isDeleted INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transactions ADD COLUMN deletedAt INTEGER")
+            }
+        }
+
         private fun buildDatabase(context: Context): XpendDatabase {
             return Room.databaseBuilder(context, XpendDatabase::class.java, "xpend_ledger.db")
+                .addMigrations(MIGRATION_1_2)
                 .build()
         }
 

@@ -72,6 +72,7 @@ data class TransactionEntity(
     val description: String = "",
     val note: String = "",
     val categoryId: Long? = null,
+    val secondaryCategoryId: Long? = null,
     val accountId: Long,
     val toAccountId: Long? = null,
     val personId: Long? = null,
@@ -82,7 +83,9 @@ data class TransactionEntity(
     val rawMessage: String = "",
     val fingerprint: String = "",
     val needsReview: Boolean = false,
-    val receiptUri: String? = null
+    val receiptUri: String? = null,
+    val isDeleted: Boolean = false,
+    val deletedAt: Long? = null
 )
 
 @Serializable

@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 
 class XpendNotificationListenerService : NotificationListenerService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val recentNotifKeys = LinkedHashMap<String, Long>(32, 0.75f, true)
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
@@ -23,6 +24,19 @@ class XpendNotificationListenerService : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+
+        // Deduplicate repeated notification updates for the same sbn.key within 2 minutes
+        val dedupKey = "${sbn.key}|${title.trim()}|${text.trim()}"
+        val now = System.currentTimeMillis()
+        synchronized(recentNotifKeys) {
+            val prev = recentNotifKeys[dedupKey]
+            if (prev != null && now - prev < 120_000L) return
+            recentNotifKeys[dedupKey] = now
+            if (recentNotifKeys.size > 50) {
+                val eldest = recentNotifKeys.keys.firstOrNull()
+                if (eldest != null) recentNotifKeys.remove(eldest)
+            }
+        }
 
         val parsed = TransactionParser.parseNotification(
             packageName = sbn.packageName,

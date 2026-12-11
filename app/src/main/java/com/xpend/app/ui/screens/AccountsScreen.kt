@@ -39,6 +39,7 @@ fun AccountsScreen(vm: XpendViewModel) {
     var showAddAccount by remember { mutableStateOf(false) }
     var editingAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var payCardTarget by remember { mutableStateOf<AccountEntity?>(null) }
+    var pendingDeleteAccount by remember { mutableStateOf<AccountEntity?>(null) }
 
     val totalAssets = accounts.filter { it.type != AccountType.CREDIT_CARD }.sumOf { it.balancePaise }
     val totalCardDebt = accounts.filter { it.type == AccountType.CREDIT_CARD && it.balancePaise < 0 }
@@ -161,10 +162,20 @@ fun AccountsScreen(vm: XpendViewModel) {
             },
             onDelete = editingAccount?.let { acc ->
                 {
-                    vm.deleteAccount(acc)
                     showAddAccount = false
+                    pendingDeleteAccount = acc
                 }
             }
+        )
+    }
+
+    pendingDeleteAccount?.let { acc ->
+        com.xpend.app.ui.components.ConfirmDeleteSheet(
+            title = "Remove ${acc.name}?",
+            message = "If this account has transactions, it will be archived to preserve your history; otherwise it will be deleted.",
+            confirmLabel = "Remove",
+            onDismiss = { pendingDeleteAccount = null },
+            onConfirm = { vm.deleteAccount(acc) }
         )
     }
 

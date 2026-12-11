@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,30 +33,36 @@ import com.xpend.app.data.db.XpendDatabase
 import com.xpend.app.data.repo.XpendRepository
 import com.xpend.app.detection.TransactionParser
 import com.xpend.app.ui.components.categoryEmoji
+import com.xpend.app.ui.theme.XpendColors
 import com.xpend.app.util.FormatUtils
 import kotlinx.coroutines.launch
 
 @Composable
 fun QuickConfirmSheetContent(
     txId: Long,
+    queuedCount: Int = 0,
     repository: XpendRepository,
     database: XpendDatabase,
     onDismiss: () -> Unit,
     onConfirmed: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var tx by remember { mutableStateOf<TransactionEntity?>(null) }
+    var tx by remember(txId) { mutableStateOf<TransactionEntity?>(null) }
     val categories by repository.categories.collectAsState(initial = emptyList())
     val accounts by repository.accounts.collectAsState(initial = emptyList())
 
-    var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
-    var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
-    var selectedAccountId by remember { mutableStateOf<Long?>(null) }
-    var selectedToAccountId by remember { mutableStateOf<Long?>(null) }
-    var description by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var showNoteField by remember { mutableStateOf(false) }
-    var showAccountPicker by remember { mutableStateOf(false) }
+    var selectedType by remember(txId) { mutableStateOf(TransactionType.EXPENSE) }
+    var selectedCategoryId by remember(txId) { mutableStateOf<Long?>(null) }
+    var selectedSecondaryCategoryId by remember(txId) { mutableStateOf<Long?>(null) }
+    var selectedAccountId by remember(txId) { mutableStateOf<Long?>(null) }
+    var selectedToAccountId by remember(txId) { mutableStateOf<Long?>(null) }
+    var description by remember(txId) { mutableStateOf("") }
+    var note by remember(txId) { mutableStateOf("") }
+    var showNoteField by remember(txId) { mutableStateOf(false) }
+    var showAccountPicker by remember(txId) { mutableStateOf(false) }
+    var primaryDropdownOpen by remember(txId) { mutableStateOf(false) }
+    var secondaryDropdownOpen by remember(txId) { mutableStateOf(false) }
+    var confirmDelete by remember(txId) { mutableStateOf(false) }
 
     LaunchedEffect(txId) {
         val loaded = database.transactionDao().getById(txId)
@@ -62,15 +70,19 @@ fun QuickConfirmSheetContent(
         if (loaded != null) {
             selectedType = loaded.type
             selectedCategoryId = loaded.categoryId
+            selectedSecondaryCategoryId = loaded.secondaryCategoryId
             selectedAccountId = loaded.accountId
             selectedToAccountId = loaded.toAccountId ?: accounts.firstOrNull { it.id != loaded.accountId }?.id
             description = loaded.description
             note = loaded.note
+            showNoteField = loaded.note.isNotBlank()
         }
     }
 
     val currentTx = tx ?: return
     val currentAccount: AccountEntity? = accounts.firstOrNull { it.id == selectedAccountId } ?: accounts.firstOrNull()
+    val primaryCat = categories.firstOrNull { it.id == selectedCategoryId }
+    val secondaryCat = categories.firstOrNull { it.id == selectedSecondaryCategoryId }
     val sourceLabel = when (currentTx.source) {
         TransactionSource.NOTIFICATION -> TransactionParser.appDisplayName(currentTx.sourcePackage).uppercase()
         TransactionSource.SMS -> "BANK SMS"
@@ -80,6 +92,7 @@ fun QuickConfirmSheetContent(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .imePadding()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -91,6 +104,7 @@ fun QuickConfirmSheetContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
             // Header badges + close button
@@ -99,12 +113,11 @@ fun QuickConfirmSheetContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PillBadge(text = "AUTO-DETECTED", bg = Color(0xFF232329), fg = Color(0xFFD4D4DC))
-                Spacer(modifier = Modifier.width(8.dp))
-                PillBadge(
-                    text = if (currentTx.type == TransactionType.INCOME) "LIKELY RECEIVED" else "LIKELY A PAYMENT",
-                    bg = Color(0xFF1E293B),
-                    fg = Color(0xFF93C5FD)
-                )
+                Spacer(modifier = Modifier.width(6.dp))
+                if (queuedCount > 0) {
+                    PillBadge(text = "+$queuedCount QUEUED", bg = XpendColors.AccentViolet.copy(alpha = 0.25f), fg = Color(0xFFC4B5FD))
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Spacer(modifier = Modifier.weight(1f))
                 IconButton(
                     onClick = onDismiss,
@@ -117,7 +130,7 @@ fun QuickConfirmSheetContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Merchant + Amount row
             Row(
@@ -139,10 +152,14 @@ fun QuickConfirmSheetContent(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    val prefix = if (currentTx.type == TransactionType.INCOME) "+" else "-"
+                    val prefix = when (selectedType) {
+                        TransactionType.INCOME -> "+"
+                        TransactionType.TRANSFER -> "⇄ "
+                        TransactionType.EXPENSE -> "-"
+                    }
                     Text(
                         text = "$prefix${FormatUtils.formatCurrency(currentTx.amountPaise)}",
-                        color = if (currentTx.type == TransactionType.INCOME) Color(0xFF22C55E) else Color.White,
+                        color = if (selectedType == TransactionType.INCOME) Color(0xFF22C55E) else Color.White,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -158,7 +175,6 @@ fun QuickConfirmSheetContent(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Type selector (Expense / Income / Self Transfer)
             Text(
                 text = "WHAT KIND OF PAYMENT WAS THIS?",
                 color = Color(0xFF8E8E98),
@@ -208,49 +224,92 @@ fun QuickConfirmSheetContent(
                     }
                 }
             } else {
-                // Suggested Category Chips
                 Text(
-                    text = "SUGGESTED CATEGORY",
+                    text = "CATEGORIES",
                     color = Color(0xFF8E8E98),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    categories.forEach { cat: CategoryEntity ->
-                        val selected = cat.id == selectedCategoryId
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    // Primary Category Dropdown
+                    Box(modifier = Modifier.weight(1f)) {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (selected) Color.White else Color(0xFF202026))
-                                .border(
-                                    width = 1.dp,
-                                    color = if (selected) Color.White else Color(0xFF2E2E36),
-                                    shape = RoundedCornerShape(20.dp)
-                                )
-                                .clickable { selectedCategoryId = cat.id }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF1B1B20))
+                                .border(1.dp, Color(0xFF2E2E36), RoundedCornerShape(12.dp))
+                                .clickable { primaryDropdownOpen = true }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${categoryEmoji(cat.iconKey, cat.name)} ${cat.name}",
-                                color = if (selected) Color(0xFF0D0D0F) else Color(0xFFE4E4EA),
+                                text = primaryCat?.let { "${categoryEmoji(it.iconKey, it.name)} ${it.name}" } ?: "Primary category",
+                                color = Color.White,
                                 fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                maxLines = 1
                             )
-                            if (selected) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = Color(0xFF0D0D0F),
-                                    modifier = Modifier.size(14.dp)
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = Color.White)
+                        }
+                        DropdownMenu(
+                            expanded = primaryDropdownOpen,
+                            onDismissRequest = { primaryDropdownOpen = false }
+                        ) {
+                            categories.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text("${categoryEmoji(cat.iconKey, cat.name)} ${cat.name}") },
+                                    onClick = {
+                                        selectedCategoryId = cat.id
+                                        if (selectedSecondaryCategoryId == cat.id) selectedSecondaryCategoryId = null
+                                        primaryDropdownOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Optional Secondary Category Dropdown
+                    Box(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF1B1B20))
+                                .border(1.dp, Color(0xFF2E2E36), RoundedCornerShape(12.dp))
+                                .clickable { secondaryDropdownOpen = true }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = secondaryCat?.let { "${categoryEmoji(it.iconKey, it.name)} ${it.name}" } ?: "+ 2nd (Optional)",
+                                color = if (secondaryCat != null) Color.White else Color(0xFF8E8E98),
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = Color(0xFF8E8E98))
+                        }
+                        DropdownMenu(
+                            expanded = secondaryDropdownOpen,
+                            onDismissRequest = { secondaryDropdownOpen = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("None") },
+                                onClick = {
+                                    selectedSecondaryCategoryId = null
+                                    secondaryDropdownOpen = false
+                                }
+                            )
+                            categories.filter { it.id != selectedCategoryId }.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text("${categoryEmoji(cat.iconKey, cat.name)} ${cat.name}") },
+                                    onClick = {
+                                        selectedSecondaryCategoryId = cat.id
+                                        secondaryDropdownOpen = false
+                                    }
                                 )
                             }
                         }
@@ -258,9 +317,8 @@ fun QuickConfirmSheetContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Description field
             Text(
                 text = "DESCRIPTION",
                 color = Color(0xFF8E8E98),
@@ -286,9 +344,8 @@ fun QuickConfirmSheetContent(
                 )
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Account card
             Text(
                 text = "ACCOUNT",
                 color = Color(0xFF8E8E98),
@@ -370,14 +427,16 @@ fun QuickConfirmSheetContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (showNoteField) {
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    placeholder = { Text("Add a private note...", color = Color(0xFF6B6B76)) },
-                    singleLine = true,
+                    placeholder = { Text("Add multi-line notes...", color = Color(0xFF6B6B76)) },
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -387,7 +446,34 @@ fun QuickConfirmSheetContent(
                         unfocusedTextColor = Color.White
                     )
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            if (confirmDelete) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(XpendColors.Danger.copy(alpha = 0.14f))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Move to 30-day Trash?", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = Color.White) }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    repository.deleteTransaction(currentTx)
+                                    onConfirmed()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = XpendColors.Danger, contentColor = Color.White)
+                        ) { Text("Delete") }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
             Row(
@@ -395,21 +481,31 @@ fun QuickConfirmSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = if (showNoteField) "Hide note" else "+ Add note...",
-                    color = Color(0xFFB4B4BC),
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clickable { showNoteField = !showNoteField }
-                        .padding(vertical = 8.dp)
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (showNoteField) "Hide note" else "+ Add note",
+                        color = Color(0xFFB4B4BC),
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .clickable { showNoteField = !showNoteField }
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(onClick = { confirmDelete = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Move to Trash", tint = XpendColors.Danger, modifier = Modifier.size(20.dp))
+                    }
+                }
 
+                val transferInvalid = selectedType == TransactionType.TRANSFER &&
+                    (selectedToAccountId == null || selectedToAccountId == selectedAccountId)
                 Button(
+                    enabled = !transferInvalid,
                     onClick = {
                         scope.launch {
                             val updated = currentTx.copy(
                                 type = selectedType,
                                 categoryId = if (selectedType == TransactionType.TRANSFER) null else selectedCategoryId,
+                                secondaryCategoryId = if (selectedType == TransactionType.TRANSFER) null else selectedSecondaryCategoryId,
                                 accountId = selectedAccountId ?: currentTx.accountId,
                                 toAccountId = if (selectedType == TransactionType.TRANSFER) selectedToAccountId else null,
                                 description = description.trim(),

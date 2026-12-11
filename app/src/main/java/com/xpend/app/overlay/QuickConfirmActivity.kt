@@ -25,7 +25,7 @@ class QuickConfirmActivity : ComponentActivity() {
         }
         val app = applicationContext as XpendApplication
         setContent {
-            XpendTheme(darkTheme = true) {
+            XpendTheme(darkTheme = true, useBackgroundSurface = false) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

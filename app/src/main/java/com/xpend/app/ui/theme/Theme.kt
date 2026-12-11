@@ -67,10 +67,11 @@ private val LightScheme = lightColorScheme(
 @Composable
 fun XpendTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    useBackgroundSurface: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val view = LocalView.current
-    if (!view.isInEditMode) {
+    if (!view.isInEditMode && useBackgroundSurface) {
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
@@ -84,10 +85,14 @@ fun XpendTheme(
 
     val scheme = if (darkTheme) DarkScheme else LightScheme
     MaterialTheme(colorScheme = scheme) {
-        Surface(
-            color = scheme.background,
-            contentColor = scheme.onBackground
-        ) {
+        if (useBackgroundSurface) {
+            Surface(
+                color = scheme.background,
+                contentColor = scheme.onBackground
+            ) {
+                content()
+            }
+        } else {
             content()
         }
     }

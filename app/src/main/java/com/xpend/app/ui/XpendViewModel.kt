@@ -21,6 +21,7 @@ class XpendViewModel(application: Application) : AndroidViewModel(application) {
     val accounts = repo.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val categories = repo.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val transactions = repo.transactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val trashTransactions = repo.trashTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val needsReview = repo.needsReviewTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val needsReviewCount = repo.needsReviewCount.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val budgets = repo.budgets.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -44,6 +45,8 @@ class XpendViewModel(application: Application) : AndroidViewModel(application) {
         repo.updateTransaction(oldTx, newTx)
     }
     fun deleteTransaction(tx: TransactionEntity) = viewModelScope.launch { repo.deleteTransaction(tx) }
+    fun restoreTransaction(tx: TransactionEntity) = viewModelScope.launch { repo.restoreTransaction(tx) }
+    fun permanentlyDeleteTransaction(tx: TransactionEntity) = viewModelScope.launch { repo.permanentlyDeleteTransaction(tx) }
     fun confirmTransaction(tx: TransactionEntity, categoryId: Long? = tx.categoryId) = viewModelScope.launch {
         repo.updateTransaction(tx, tx.copy(categoryId = categoryId, needsReview = false))
     }

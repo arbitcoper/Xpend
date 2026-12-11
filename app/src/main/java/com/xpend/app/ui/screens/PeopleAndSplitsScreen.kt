@@ -49,6 +49,8 @@ fun PeopleAndSplitsScreen(vm: XpendViewModel, onBack: () -> Unit) {
 
     var showAddPerson by remember { mutableStateOf(false) }
     var selectedPersonForSplit by remember { mutableStateOf<PersonEntity?>(null) }
+    var pendingDeletePerson by remember { mutableStateOf<PersonEntity?>(null) }
+    var pendingDeleteSplit by remember { mutableStateOf<SplitRecordEntity?>(null) }
 
     val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -189,7 +191,7 @@ fun PeopleAndSplitsScreen(vm: XpendViewModel, onBack: () -> Unit) {
                             )
                             Text("Tap to record", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { vm.deletePerson(person) }) {
+                        IconButton(onClick = { pendingDeletePerson = person }) {
                             Icon(Icons.Default.Delete, contentDescription = "Remove", modifier = Modifier.size(18.dp))
                         }
                     }
@@ -326,7 +328,7 @@ fun PeopleAndSplitsScreen(vm: XpendViewModel, onBack: () -> Unit) {
                             )
                             Text(FormatUtils.formatCurrency(rec.amountPaise), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             IconButton(
-                                onClick = { vm.deleteSplitRecord(rec) },
+                                onClick = { pendingDeleteSplit = rec },
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete record", modifier = Modifier.size(15.dp), tint = XpendColors.Danger)
@@ -355,5 +357,24 @@ fun PeopleAndSplitsScreen(vm: XpendViewModel, onBack: () -> Unit) {
                 ) { Text("Save Record", fontWeight = FontWeight.Bold) }
             }
         }
+    }
+
+    pendingDeletePerson?.let { person ->
+        com.xpend.app.ui.components.ConfirmDeleteSheet(
+            title = "Remove ${person.name}?",
+            message = "This will also remove all split/debt records with ${person.name} and update your Net Worth.",
+            confirmLabel = "Remove",
+            onDismiss = { pendingDeletePerson = null },
+            onConfirm = { vm.deletePerson(person) }
+        )
+    }
+
+    pendingDeleteSplit?.let { rec ->
+        com.xpend.app.ui.components.ConfirmDeleteSheet(
+            title = "Delete Split Record?",
+            message = "Remove ${FormatUtils.formatCurrency(rec.amountPaise)} (${rec.description.ifBlank { rec.direction.name }})?",
+            onDismiss = { pendingDeleteSplit = null },
+            onConfirm = { vm.deleteSplitRecord(rec) }
+        )
     }
 }

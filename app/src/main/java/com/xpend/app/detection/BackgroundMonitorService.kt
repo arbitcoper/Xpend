@@ -13,6 +13,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.xpend.app.MainActivity
+import com.xpend.app.R
 import com.xpend.app.worker.NotificationHelper
 
 class BackgroundMonitorService : Service() {
@@ -39,7 +40,7 @@ class BackgroundMonitorService : Service() {
         )
 
         val notification: Notification = NotificationCompat.Builder(this, NotificationHelper.CHANNEL_DETECTION)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_xpend_notif)
             .setContentTitle("Xpend Auto-Detection Active")
             .setContentText("Listening locally for bank SMS & UPI payments")
             .setOngoing(true)

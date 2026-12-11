@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.xpend.app.MainActivity
+import com.xpend.app.R
 import com.xpend.app.overlay.QuickConfirmActivity
 import com.xpend.app.overlay.QuickConfirmOverlayService
 import com.xpend.app.util.FormatUtils
@@ -60,7 +61,7 @@ object NotificationHelper {
         )
         val verb = if (isIncome) "received from" else "paid to"
         val notif = NotificationCompat.Builder(context, CHANNEL_DETECTION)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_xpend_notif)
             .setContentTitle("${FormatUtils.formatCurrency(amountPaise)} $verb $merchant")
             .setContentText("Tap to categorize · Saved to Needs Review")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -86,7 +87,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notif = NotificationCompat.Builder(context, CHANNEL_REPORTS)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_xpend_notif)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

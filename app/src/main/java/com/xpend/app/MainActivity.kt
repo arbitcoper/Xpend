@@ -14,8 +14,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
@@ -23,12 +27,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xpend.app.data.prefs.ThemeMode
 import com.xpend.app.ui.XpendViewModel
 import com.xpend.app.ui.screens.*
+import com.xpend.app.ui.theme.XpendColors
 import com.xpend.app.ui.theme.XpendTheme
 import com.xpend.app.widget.XpendWidgetProvider
 
@@ -147,12 +157,13 @@ private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
     ) { activeSubRoute ->
         if (activeSubRoute != null) {
             Scaffold { inner ->
-                Box(modifier = Modifier.fillMaxSize().padding(inner)) {
+                Box(modifier = Modifier.fillMaxSize().padding(inner).imePadding()) {
                     when (activeSubRoute) {
                         "people" -> PeopleAndSplitsScreen(vm = vm, onBack = { moreSubRoute = null })
                         "recurring" -> RecurringAndSubsScreen(vm = vm, onBack = { moreSubRoute = null })
                         "goals" -> GoalsScreen(vm = vm, onBack = { moreSubRoute = null })
                         "rules" -> MerchantRulesAndCategoriesScreen(vm = vm, onBack = { moreSubRoute = null })
+                        "trash" -> TrashScreen(vm = vm, onBack = { moreSubRoute = null })
                         "export" -> ExportScreen(vm = vm, onBack = { moreSubRoute = null })
                         "backup" -> BackupScreen(vm = vm, onBack = { moreSubRoute = null })
                         "settings" -> SettingsScreen(
@@ -170,47 +181,11 @@ private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
         } else {
             Scaffold(
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ) {
-                        NavigationBarItem(
-                            selected = selectedTab == 0,
-                            onClick = { selectedTab = 0 },
-                            icon = {
-                                BadgedBox(badge = {
-                                    if (reviewCount > 0) Badge { Text(reviewCount.toString()) }
-                                }) {
-                                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Activity")
-                                }
-                            },
-                            label = { Text("Activity") }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 1,
-                            onClick = { selectedTab = 1 },
-                            icon = { Icon(Icons.Default.PieChart, contentDescription = "Reports") },
-                            label = { Text("Reports") }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 2,
-                            onClick = { selectedTab = 2 },
-                            icon = { Icon(Icons.Default.TrackChanges, contentDescription = "Budgets") },
-                            label = { Text("Budgets") }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 3,
-                            onClick = { selectedTab = 3 },
-                            icon = { Icon(Icons.Default.AccountBalance, contentDescription = "Accounts") },
-                            label = { Text("Accounts") }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == 4,
-                            onClick = { selectedTab = 4 },
-                            icon = { Icon(Icons.Default.Menu, contentDescription = "More") },
-                            label = { Text("More") }
-                        )
-                    }
+                    XpendBottomNavBar(
+                        selectedTab = selectedTab,
+                        reviewCount = reviewCount,
+                        onSelectTab = { selectedTab = it }
+                    )
                 }
             ) { inner ->
                 Crossfade(
@@ -225,6 +200,71 @@ private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
                         2 -> BudgetsScreen(vm = vm)
                         3 -> AccountsScreen(vm = vm)
                         4 -> MoreHubScreen(vm = vm, onNavigate = { moreSubRoute = it })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun XpendBottomNavBar(
+    selectedTab: Int,
+    reviewCount: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    val items: List<Triple<String, ImageVector, Int>> = listOf(
+        Triple("Activity", Icons.AutoMirrored.Filled.ReceiptLong, reviewCount),
+        Triple("Reports", Icons.Default.PieChart, 0),
+        Triple("Budgets", Icons.Default.TrackChanges, 0),
+        Triple("Accounts", Icons.Default.AccountBalance, 0),
+        Triple("More", Icons.Default.Menu, 0)
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            tonalElevation = 4.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { idx, (label, icon, badge) ->
+                    val selected = selectedTab == idx
+                    val fg = if (selected) XpendColors.AccentViolet else MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) XpendColors.AccentViolet.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable { onSelectTab(idx) }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        BadgedBox(badge = {
+                            if (badge > 0) Badge { Text(badge.toString()) }
+                        }) {
+                            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = fg,
+                            maxLines = 1
+                        )
                     }
                 }
             }

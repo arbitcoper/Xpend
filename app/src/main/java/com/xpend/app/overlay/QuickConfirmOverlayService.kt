@@ -38,7 +38,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 class QuickConfirmOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
@@ -53,6 +52,11 @@ class QuickConfirmOverlayService : Service(), LifecycleOwner, ViewModelStoreOwne
 
     private var windowManager: WindowManager? = null
     private var overlayView: ComposeView? = null
+
+    private val pendingQueue = ArrayDeque<Long>()
+    private val activeTxIdState = mutableStateOf<Long?>(null)
+    private val queuedCountState = mutableIntStateOf(0)
+    private val expandedState = mutableStateOf(false)
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val viewModelStore: ViewModelStore get() = store
@@ -70,11 +74,35 @@ class QuickConfirmOverlayService : Service(), LifecycleOwner, ViewModelStoreOwne
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val txId = intent?.getLongExtra(EXTRA_TX_ID, -1L) ?: -1L
         if (txId <= 0L) {
-            stopSelf()
+            if (activeTxIdState.value == null && pendingQueue.isEmpty()) stopSelf()
             return START_NOT_STICKY
         }
-        showCornerBubble(txId)
+
+        val active = activeTxIdState.value
+        if (active == null) {
+            activeTxIdState.value = txId
+            expandedState.value = false
+            ensureOverlayAttached()
+        } else if (active != txId && txId !in pendingQueue) {
+            pendingQueue.addLast(txId)
+            queuedCountState.intValue = pendingQueue.size
+        }
         return START_NOT_STICKY
+    }
+
+    private fun advanceQueueOrStop() {
+        val next = pendingQueue.removeFirstOrNull()
+        queuedCountState.intValue = pendingQueue.size
+        if (next != null) {
+            activeTxIdState.value = next
+            expandedState.value = false
+            overlayView?.let { v ->
+                runCatching { windowManager?.updateViewLayout(v, bubbleLayoutParams()) }
+            }
+        } else {
+            activeTxIdState.value = null
+            stopSelf()
+        }
     }
 
     private fun overlayType(): Int =
@@ -84,85 +112,107 @@ class QuickConfirmOverlayService : Service(), LifecycleOwner, ViewModelStoreOwne
             @Suppress("DEPRECATION")
             WindowManager.LayoutParams.TYPE_PHONE
 
-    private fun showCornerBubble(txId: Long) {
-        removeOverlay()
+    private fun bubbleLayoutParams() = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        overlayType(),
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        x = 18
+    }
+
+    private fun sheetLayoutParams() = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        overlayType(),
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+        PixelFormat.TRANSLUCENT
+    ).apply { gravity = Gravity.BOTTOM }
+
+    private fun ensureOverlayAttached() {
+        if (overlayView != null) return
         val app = applicationContext as XpendApplication
 
-        val bubbleParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            x = 18
-        }
-
         val view = ComposeView(this).apply {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
             setViewTreeLifecycleOwner(this@QuickConfirmOverlayService)
             setViewTreeViewModelStoreOwner(this@QuickConfirmOverlayService)
             setViewTreeSavedStateRegistryOwner(this@QuickConfirmOverlayService)
             setContent {
-                var expanded by remember { mutableStateOf(false) }
-                var amountLabel by remember { mutableStateOf("₹...") }
+                val txId = activeTxIdState.value
+                val queuedCount = queuedCountState.intValue
+                var expanded by expandedState
+                var amountLabel by remember(txId) { mutableStateOf("₹...") }
 
                 LaunchedEffect(txId) {
-                    val tx = app.database.transactionDao().getById(txId)
-                    if (tx != null) {
-                        amountLabel = FormatUtils.formatCompactCurrency(tx.amountPaise)
+                    if (txId != null) {
+                        val tx = app.database.transactionDao().getById(txId)
+                        if (tx != null) {
+                            amountLabel = FormatUtils.formatCompactCurrency(tx.amountPaise)
+                        }
                     }
                 }
 
-                XpendTheme(darkTheme = true) {
-                    if (!expanded) {
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF23232C))
-                                    .clickable { stopSelf() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = Color.White, modifier = Modifier.size(13.dp))
+                XpendTheme(darkTheme = true, useBackgroundSurface = false) {
+                    if (txId != null) {
+                        if (!expanded) {
+                            Box(modifier = Modifier.padding(4.dp)) {
+                                Column(
+                                    modifier = Modifier
+                                        .size(68.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF14141B))
+                                        .border(2.dp, XpendColors.AccentViolet, CircleShape)
+                                        .clickable {
+                                            expanded = true
+                                            runCatching { windowManager?.updateViewLayout(this@apply, sheetLayoutParams()) }
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text("🤔", fontSize = 17.sp)
+                                    Text(amountLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                // Close badge
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF272732))
+                                        .border(1.dp, Color(0xFF3A3A48), CircleShape)
+                                        .clickable { advanceQueueOrStop() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = Color.White, modifier = Modifier.size(12.dp))
+                                }
+                                // Queue count badge
+                                if (queuedCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(XpendColors.AccentViolet),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("+${queuedCount}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
-                            Column(
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF14141B))
-                                    .border(2.dp, XpendColors.AccentViolet, CircleShape)
-                                    .clickable {
-                                        expanded = true
-                                        val sheetParams = WindowManager.LayoutParams(
-                                            WindowManager.LayoutParams.MATCH_PARENT,
-                                            WindowManager.LayoutParams.WRAP_CONTENT,
-                                            overlayType(),
-                                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                                                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-                                            PixelFormat.TRANSLUCENT
-                                        ).apply { gravity = Gravity.BOTTOM }
-                                        runCatching { windowManager?.updateViewLayout(this@apply, sheetParams) }
-                                    },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text("🤔", fontSize = 18.sp)
-                                Text(amountLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
+                        } else {
+                            QuickConfirmSheetContent(
+                                txId = txId,
+                                queuedCount = queuedCount,
+                                repository = app.repository,
+                                database = app.database,
+                                onDismiss = { advanceQueueOrStop() },
+                                onConfirmed = { advanceQueueOrStop() }
+                            )
                         }
-                    } else {
-                        QuickConfirmSheetContent(
-                            txId = txId,
-                            repository = app.repository,
-                            database = app.database,
-                            onDismiss = { stopSelf() },
-                            onConfirmed = { stopSelf() }
-                        )
                     }
                 }
             }
@@ -170,11 +220,12 @@ class QuickConfirmOverlayService : Service(), LifecycleOwner, ViewModelStoreOwne
 
         overlayView = view
         runCatching {
-            windowManager?.addView(view, bubbleParams)
+            windowManager?.addView(view, bubbleLayoutParams())
         }.onFailure {
+            val fallbackId = activeTxIdState.value ?: return
             val fallback = Intent(this, QuickConfirmActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(EXTRA_TX_ID, txId)
+                putExtra(EXTRA_TX_ID, fallbackId)
             }
             startActivity(fallback)
             stopSelf()

@@ -118,6 +118,7 @@ fun BudgetsScreen(vm: XpendViewModel) {
     val categoryMap = remember(categories) { categories.associateBy { it.id } }
 
     var showAddBudget by remember { mutableStateOf(false) }
+    var pendingDeleteBudget by remember { mutableStateOf<BudgetEntity?>(null) }
 
     val now = remember { System.currentTimeMillis() }
     val monthStart = remember { FormatUtils.startOfMonthMillis(now) }
@@ -284,7 +285,7 @@ fun BudgetsScreen(vm: XpendViewModel) {
                         )
                     }
                     Text("${stats.percentUsed}% used", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = catColor)
-                    IconButton(onClick = { vm.deleteBudget(budget) }) {
+                    IconButton(onClick = { pendingDeleteBudget = budget }) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(18.dp))
                     }
                 }
@@ -323,6 +324,15 @@ fun BudgetsScreen(vm: XpendViewModel) {
                 vm.saveBudget(budget)
                 showAddBudget = false
             }
+        )
+    }
+
+    pendingDeleteBudget?.let { b ->
+        com.xpend.app.ui.components.ConfirmDeleteSheet(
+            title = "Delete Budget?",
+            message = "Remove the \"${b.name}\" budget limit?",
+            onDismiss = { pendingDeleteBudget = null },
+            onConfirm = { vm.deleteBudget(b) }
         )
     }
 }

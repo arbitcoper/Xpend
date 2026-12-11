@@ -33,6 +33,7 @@ class XpendApplication : Application() {
 
         CoroutineScope(Dispatchers.IO).launch {
             XpendDatabase.seedDefaults(database)
+            repository.purgeExpiredTrash()
         }
     }
 }

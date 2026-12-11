@@ -114,4 +114,24 @@ class TransactionParserTest {
         assertEquals(14, cElapsed)
         assertEquals(14, cTotal)
     }
+
+    @Test
+    fun parsesFourDigitAmountsWithoutCommasAccurately() {
+        val gpay = TransactionParser.parseNotification(
+            packageName = "com.google.android.apps.nbu.paisa.user",
+            title = "Money received",
+            text = "User paid you ₹4970",
+            timestamp = 1700000000000L
+        )
+        assertNotNull(gpay)
+        assertEquals(497000L, gpay!!.amountPaise)
+
+        val sms = TransactionParser.parseSms(
+            sender = "AX-HDFCBK",
+            body = "A/c XX4821 credited with Rs. 4,970.00 via UPI.",
+            timestamp = 1700000005000L
+        )
+        assertNotNull(sms)
+        assertEquals(497000L, sms!!.amountPaise)
+    }
 }

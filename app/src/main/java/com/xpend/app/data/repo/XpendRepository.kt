@@ -13,6 +13,7 @@ class XpendRepository(
     val accounts: Flow<List<AccountEntity>> = db.accountDao().observeAll()
     val categories: Flow<List<CategoryEntity>> = db.categoryDao().observeAll()
     val transactions: Flow<List<TransactionEntity>> = db.transactionDao().observeAll()
+    val trashTransactions: Flow<List<TransactionEntity>> = db.transactionDao().observeTrash()
     val needsReviewTransactions: Flow<List<TransactionEntity>> = db.transactionDao().observeNeedsReview()
     val needsReviewCount: Flow<Int> = db.transactionDao().observeNeedsReviewCount()
     val budgets: Flow<List<BudgetEntity>> = db.budgetDao().observeAll()
@@ -48,11 +49,37 @@ class XpendRepository(
     }
 
     suspend fun deleteTransaction(tx: TransactionEntity) {
+        if (tx.isDeleted) return
         db.withTransaction {
             applyBalanceEffect(tx, sign = -1)
-            db.transactionDao().delete(tx)
+            db.transactionDao().update(
+                tx.copy(
+                    isDeleted = true,
+                    deletedAt = System.currentTimeMillis(),
+                    needsReview = false
+                )
+            )
         }
         XpendWidgetProvider.requestUpdate(appContext)
+    }
+
+    suspend fun restoreTransaction(tx: TransactionEntity) {
+        if (!tx.isDeleted) return
+        db.withTransaction {
+            val restored = tx.copy(isDeleted = false, deletedAt = null)
+            db.transactionDao().update(restored)
+            applyBalanceEffect(restored, sign = 1)
+        }
+        XpendWidgetProvider.requestUpdate(appContext)
+    }
+
+    suspend fun permanentlyDeleteTransaction(tx: TransactionEntity) {
+        db.transactionDao().delete(tx)
+    }
+
+    suspend fun purgeExpiredTrash() {
+        val cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        db.transactionDao().purgeExpiredTrash(cutoff)
     }
 
     private suspend fun applyBalanceEffect(tx: TransactionEntity, sign: Int) {
