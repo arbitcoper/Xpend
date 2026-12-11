@@ -28,15 +28,15 @@ An Android personal finance and expense tracking app built with Kotlin and Jetpa
   - Assign primary and optional secondary categories, tags, and customizable merchant auto-categorization rules.
   - Recover deleted transactions within 30 days or permanently remove them from **Trash** (`TrashScreen`).
 - **Budgets, Planning & Analytics**
-  - **Budgets:** Set spending budgets with pace tracking (`BudgetsScreen`).
-  - **People & Splits:** Track shared expenses and split balances with people (`PeopleAndSplitsScreen`).
-  - **Recurring & Subscriptions:** Schedule recurring transactions and track subscriptions (`RecurringAndSubsScreen`) via WorkManager (`RecurringAndSubscriptionWorker`).
+  - **Money Hub:** Switch between **Accounts & Cards** (`AccountsScreen`) and **Budgets** (`BudgetsScreen`) with pace tracking from a unified Money tab.
+  - **People & Splits:** Dedicated **People** tab (`PeopleAndSplitsScreen`) with search, balance filters (*All*, *You'll Get*, *You'll Give*, *Settled*), and per-person split ledgers.
+  - **Recurring & Subscriptions:** Schedule recurring transactions and track subscriptions (`RecurringAndSubsScreen`) via WorkManager (`RecurringAndSubscriptionWorker`), with advance reminders, on-day alerts, and an on-demand **Check Upcoming Alerts Now** action.
   - **Savings Goals & Reports:** Monitor savings targets (`GoalsScreen`) and view spending breakdowns (`ReportsScreen`).
 - **Home Screen Widget & Daily Summaries**
   - Home screen spending summary widget (`XpendWidgetProvider`) with a shortcut to add transactions.
   - Optional daily spending summary notifications (`DailyReportWorker`).
 - **Exports, Encrypted Backups & Security**
-  - Export transactions to **CSV**, **Excel (`.xls`)**, or **PDF** statements (`ExportManager`) and share via `FileProvider`.
+  - Export transactions to **CSV**, **Excel (`.xls`)** (with primary + secondary categories and wrapped multi-line notes), or **PDF** statements (`ExportManager`) and share via `FileProvider`.
   - Create and restore local JSON backups with optional password-based AES-GCM encryption (`BackupManager`), plus optional restore from a Google Drive backup link.
   - Optional biometric / device-credential app lock (`BiometricPrompt`).
 

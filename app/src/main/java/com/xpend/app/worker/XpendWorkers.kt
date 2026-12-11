@@ -97,8 +97,32 @@ class RecurringAndSubscriptionWorker(
         val db = app.database
         val repo = app.repository
         val now = System.currentTimeMillis()
+        val notifPrefs = applicationContext.getSharedPreferences("xpend_notif_dedup", Context.MODE_PRIVATE)
+        val dayKey = FormatUtils.formatDate(now)
 
-        // Process due recurring rules
+        fun shouldNotifyOnceToday(tag: String): Boolean {
+            val key = "${tag}_$dayKey"
+            if (notifPrefs.getBoolean(key, false)) return false
+            notifPrefs.edit().putBoolean(key, true).apply()
+            return true
+        }
+
+        // 1. Advance reminders (up to 2 days ahead) for active recurring rules
+        val allRules = db.recurringRuleDao().getDueRules(now + 2L * 24 * 60 * 60 * 1000)
+        for (rule in allRules) {
+            if (rule.nextDueMillis > now) {
+                if (shouldNotifyOnceToday("rec_adv_${rule.id}")) {
+                    NotificationHelper.showSummaryNotification(
+                        context = applicationContext,
+                        notifId = 3500 + rule.id.toInt(),
+                        title = "Upcoming recurring: ${rule.title}",
+                        body = "${FormatUtils.formatCurrency(rule.amountPaise)} due on ${FormatUtils.formatDate(rule.nextDueMillis)}"
+                    )
+                }
+            }
+        }
+
+        // 2. Process due recurring rules (on-day)
         val dueRules = db.recurringRuleDao().getDueRules(now)
         for (rule in dueRules) {
             if (rule.autoAdd) {
@@ -115,11 +139,17 @@ class RecurringAndSubscriptionWorker(
                         needsReview = false
                     )
                 )
+                NotificationHelper.showSummaryNotification(
+                    context = applicationContext,
+                    notifId = 3000 + rule.id.toInt(),
+                    title = "Auto-added today: ${rule.title}",
+                    body = "${FormatUtils.formatCurrency(rule.amountPaise)} recorded (${rule.frequency.name.lowercase()})"
+                )
             } else {
                 NotificationHelper.showSummaryNotification(
                     context = applicationContext,
                     notifId = 3000 + rule.id.toInt(),
-                    title = "Recurring payment due: ${rule.title}",
+                    title = "Payment due today: ${rule.title}",
                     body = "Amount: ${FormatUtils.formatCurrency(rule.amountPaise)}"
                 )
             }
@@ -127,19 +157,29 @@ class RecurringAndSubscriptionWorker(
             db.recurringRuleDao().update(rule.copy(nextDueMillis = nextDue))
         }
 
-        // Check upcoming subscription renewals
+        // 3. Check upcoming & on-day subscription renewals
         val subs = db.subscriptionDao().getActive()
         for (sub in subs) {
-            val remindWindow = sub.reminderDaysBefore * 24L * 60 * 60 * 1000
-            if (sub.nextRenewalMillis in now..(now + remindWindow)) {
-                NotificationHelper.showSummaryNotification(
-                    context = applicationContext,
-                    notifId = 4000 + sub.id.toInt(),
-                    title = "Renewal soon: ${sub.name}",
-                    body = "${FormatUtils.formatCurrency(sub.amountPaise)} renews on ${FormatUtils.formatDate(sub.nextRenewalMillis)}"
-                )
+            val remindWindow = sub.reminderDaysBefore.coerceAtLeast(1) * 24L * 60 * 60 * 1000
+            if (sub.nextRenewalMillis in (now + 1)..(now + remindWindow)) {
+                if (shouldNotifyOnceToday("sub_adv_${sub.id}")) {
+                    NotificationHelper.showSummaryNotification(
+                        context = applicationContext,
+                        notifId = 4000 + sub.id.toInt(),
+                        title = "Renewal soon: ${sub.name}",
+                        body = "${FormatUtils.formatCurrency(sub.amountPaise)} renews on ${FormatUtils.formatDate(sub.nextRenewalMillis)}"
+                    )
+                }
             }
-            if (sub.nextRenewalMillis < now) {
+            if (sub.nextRenewalMillis <= now) {
+                if (shouldNotifyOnceToday("sub_due_${sub.id}")) {
+                    NotificationHelper.showSummaryNotification(
+                        context = applicationContext,
+                        notifId = 4500 + sub.id.toInt(),
+                        title = "Renews today: ${sub.name}",
+                        body = "${FormatUtils.formatCurrency(sub.amountPaise)} subscription payment due today"
+                    )
+                }
                 val nextRenewal = computeNextDue(sub.nextRenewalMillis, sub.billingCycle)
                 db.subscriptionDao().update(sub.copy(nextRenewalMillis = nextRenewal))
             }
@@ -179,6 +219,11 @@ object XpendScheduler {
             ExistingPeriodicWorkPolicy.KEEP,
             recurringWork
         )
+    }
+
+    fun checkRecurringNow(context: Context) {
+        WorkManager.getInstance(context)
+            .enqueue(OneTimeWorkRequestBuilder<RecurringAndSubscriptionWorker>().build())
     }
 }
 

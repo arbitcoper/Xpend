@@ -48,6 +48,9 @@ fun RecurringAndSubsScreen(vm: XpendViewModel, onBack: () -> Unit) {
 
     var showAddRule by remember { mutableStateOf(false) }
     var showAddSub by remember { mutableStateOf(false) }
+    var pendingDeleteRule by remember { mutableStateOf<RecurringRuleEntity?>(null) }
+    var pendingDeleteSub by remember { mutableStateOf<SubscriptionEntity?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -79,8 +82,10 @@ fun RecurringAndSubsScreen(vm: XpendViewModel, onBack: () -> Unit) {
                             Text("${rule.frequency.name} · Next: ${FormatUtils.formatDate(rule.nextDueMillis)} · ${if (rule.autoAdd) "Auto-adds" else "Reminder"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(FormatUtils.formatCurrency(rule.amountPaise), fontWeight = FontWeight.Bold)
-                        IconButton(onClick = { vm.deleteRecurringRule(rule) }) { Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = { pendingDeleteRule = rule }) { Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(18.dp)) }
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    XpendPill(text = "🔔 Notifies 2d before & on due day", containerColor = XpendColors.AccentViolet.copy(alpha = 0.14f), contentColor = XpendColors.AccentViolet)
                 }
             }
 
@@ -103,9 +108,20 @@ fun RecurringAndSubsScreen(vm: XpendViewModel, onBack: () -> Unit) {
                             Text("${sub.billingCycle.name} · Renews ${FormatUtils.formatDate(sub.nextRenewalMillis)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(FormatUtils.formatCurrency(sub.amountPaise), fontWeight = FontWeight.Bold)
-                        IconButton(onClick = { vm.deleteSubscription(sub) }) { Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = { pendingDeleteSub = sub }) { Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(18.dp)) }
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    XpendPill(text = "🔔 Notifies ${sub.reminderDaysBefore}d before & on renewal day", containerColor = XpendColors.AccentCyan.copy(alpha = 0.14f), contentColor = XpendColors.AccentCyan)
                 }
+            }
+            item {
+                OutlinedButton(
+                    onClick = {
+                        com.xpend.app.worker.XpendScheduler.checkRecurringNow(context)
+                        android.widget.Toast.makeText(context, "Checking upcoming bills & renewals...", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("🔔 Check Upcoming Alerts Now") }
             }
         }
     }
@@ -167,6 +183,7 @@ fun RecurringAndSubsScreen(vm: XpendViewModel, onBack: () -> Unit) {
         var name by remember { mutableStateOf("") }
         var amountText by remember { mutableStateOf("") }
         var cycle by remember { mutableStateOf(RecurrenceFrequency.MONTHLY) }
+        var remindDays by remember { mutableIntStateOf(2) }
         ModalBottomSheet(
             onDismissRequest = { showAddSub = false },
             containerColor = MaterialTheme.colorScheme.surface,
@@ -174,7 +191,7 @@ fun RecurringAndSubsScreen(vm: XpendViewModel, onBack: () -> Unit) {
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("🔁 Add Subscription", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -183,6 +200,12 @@ fun RecurringAndSubsScreen(vm: XpendViewModel, onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(RecurrenceFrequency.MONTHLY, RecurrenceFrequency.YEARLY).forEach { f ->
                         FilterChip(selected = cycle == f, onClick = { cycle = f }, label = { Text(f.name) })
+                    }
+                }
+                Text("ADVANCE REMINDER", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1, 2, 3, 7).forEach { d ->
+                        FilterChip(selected = remindDays == d, onClick = { remindDays = d }, label = { Text("${d}d before") })
                     }
                 }
                 Button(
@@ -197,7 +220,8 @@ fun RecurringAndSubsScreen(vm: XpendViewModel, onBack: () -> Unit) {
                                     categoryId = categories.firstOrNull { it.name == "Subscriptions" }?.id,
                                     accountId = accId,
                                     billingCycle = cycle,
-                                    nextRenewalMillis = System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000
+                                    nextRenewalMillis = System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000,
+                                    reminderDaysBefore = remindDays
                                 )
                             )
                         }
@@ -208,6 +232,24 @@ fun RecurringAndSubsScreen(vm: XpendViewModel, onBack: () -> Unit) {
                 ) { Text("Save Subscription", fontWeight = FontWeight.Bold) }
             }
         }
+    }
+
+    pendingDeleteRule?.let { r ->
+        com.xpend.app.ui.components.ConfirmDeleteSheet(
+            title = "Delete Recurring Rule?",
+            message = "Remove \"${r.title}\" (${FormatUtils.formatCurrency(r.amountPaise)})?",
+            onDismiss = { pendingDeleteRule = null },
+            onConfirm = { vm.deleteRecurringRule(r) }
+        )
+    }
+
+    pendingDeleteSub?.let { s ->
+        com.xpend.app.ui.components.ConfirmDeleteSheet(
+            title = "Delete Subscription?",
+            message = "Remove \"${s.name}\" (${FormatUtils.formatCurrency(s.amountPaise)})?",
+            onDismiss = { pendingDeleteSub = null },
+            onConfirm = { vm.deleteSubscription(s) }
+        )
     }
 }
 

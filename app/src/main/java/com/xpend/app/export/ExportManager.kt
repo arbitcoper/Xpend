@@ -96,6 +96,7 @@ object ExportManager {
             out.appendLine("""<?xml version="1.0"?>""")
             out.appendLine("""<?mso-application progid="Excel.Sheet"?>""")
             out.appendLine("""<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">""")
+            out.appendLine("""<Styles><Style ss:ID="Wrap"><Alignment ss:Vertical="Top" ss:WrapText="1"/></Style></Styles>""")
             out.appendLine("""<Worksheet ss:Name="Summary"><Table>""")
             out.appendLine(xmlRow("Xpend Statement", periodLabel))
             out.appendLine(xmlRow("Total Spent", FormatUtils.formatCurrency(totalSpent)))
@@ -104,9 +105,12 @@ object ExportManager {
             out.appendLine("""</Table></Worksheet>""")
 
             out.appendLine("""<Worksheet ss:Name="Transactions"><Table>""")
+            out.appendLine("""<Column ss:Width="75"/><Column ss:Width="65"/><Column ss:Width="70"/><Column ss:Width="130"/><Column ss:Width="115"/><Column ss:Width="105"/><Column ss:Width="80"/><Column ss:Width="130"/><Column ss:Width="220"/>""")
             out.appendLine(xmlRow("Date", "Time", "Type", "Merchant", "Category", "Account", "Amount", "Description", "Note"))
             for (tx in transactions) {
-                val cat = tx.categoryId?.let { categories[it]?.name } ?: "Uncategorized"
+                val primaryCat = tx.categoryId?.let { categories[it]?.name } ?: if (tx.type == TransactionType.TRANSFER) "Self Transfer" else "Uncategorized"
+                val secCat = tx.secondaryCategoryId?.let { categories[it]?.name }
+                val cat = if (secCat != null) "$primaryCat + $secCat" else primaryCat
                 val acc = accounts[tx.accountId]?.name ?: "Account"
                 out.appendLine(
                     xmlRow(
@@ -118,7 +122,8 @@ object ExportManager {
                         acc,
                         String.format("%.2f", tx.amountPaise / 100.0),
                         tx.description,
-                        tx.note
+                        tx.note,
+                        wrap = true
                     )
                 )
             }
@@ -309,10 +314,16 @@ object ExportManager {
 
     private fun csvEsc(s: String): String = "\"${s.replace("\"", "\"\"")}\""
 
-    private fun xmlRow(vararg cells: String): String {
+    private fun xmlRow(vararg cells: String, wrap: Boolean = false): String {
+        val styleAttr = if (wrap) """ ss:StyleID="Wrap"""" else ""
         val body = cells.joinToString("") { cell ->
-            val esc = cell.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            """<Cell><Data ss:Type="String">$esc</Data></Cell>"""
+            val esc = cell
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\r\n", "&#10;")
+                .replace("\n", "&#10;")
+            """<Cell$styleAttr><Data ss:Type="String">$esc</Data></Cell>"""
         }
         return "<Row>$body</Row>"
     }

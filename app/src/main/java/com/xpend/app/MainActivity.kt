@@ -197,12 +197,41 @@ private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
                     when (tab) {
                         0 -> ActivityScreen(vm = vm, openAddImmediately = consumeAdd, onAddConsumed = { consumeAdd = false })
                         1 -> ReportsScreen(vm = vm)
-                        2 -> BudgetsScreen(vm = vm)
-                        3 -> AccountsScreen(vm = vm)
+                        2 -> PeopleAndSplitsScreen(vm = vm)
+                        3 -> MoneyHubScreen(vm = vm)
                         4 -> MoreHubScreen(vm = vm, onNavigate = { moreSubRoute = it })
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MoneyHubScreen(vm: XpendViewModel) {
+    var segment by remember { mutableIntStateOf(0) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = segment == 0,
+                onClick = { segment = 0 },
+                label = { Text("🏦 Accounts & Cards") },
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = segment == 1,
+                onClick = { segment = 1 },
+                label = { Text("🎯 Budgets") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Box(modifier = Modifier.weight(1f)) {
+            if (segment == 0) AccountsScreen(vm = vm) else BudgetsScreen(vm = vm)
         }
     }
 }
@@ -216,8 +245,8 @@ private fun XpendBottomNavBar(
     val items: List<Triple<String, ImageVector, Int>> = listOf(
         Triple("Activity", Icons.AutoMirrored.Filled.ReceiptLong, reviewCount),
         Triple("Reports", Icons.Default.PieChart, 0),
-        Triple("Budgets", Icons.Default.TrackChanges, 0),
-        Triple("Accounts", Icons.Default.AccountBalance, 0),
+        Triple("People", Icons.Default.Group, 0),
+        Triple("Money", Icons.Default.AccountBalance, 0),
         Triple("More", Icons.Default.Menu, 0)
     )
     Box(
