@@ -339,11 +339,12 @@ fun ActivityScreen(
                         val cat = tx.categoryId?.let { categoryMap[it] }
                         val secCat = tx.secondaryCategoryId?.let { categoryMap[it] }
                         val acc = accountMap[tx.accountId]
+                        val currentTx by rememberUpdatedState(tx)
                         val dismissState = rememberSwipeToDismissBoxState(
                             confirmValueChange = { value ->
                                 when (value) {
-                                    SwipeToDismissBoxValue.StartToEnd -> vm.toggleStar(tx)
-                                    SwipeToDismissBoxValue.EndToStart -> pendingDeleteTx = tx
+                                    SwipeToDismissBoxValue.StartToEnd -> vm.toggleStar(currentTx)
+                                    SwipeToDismissBoxValue.EndToStart -> pendingDeleteTx = currentTx
                                     SwipeToDismissBoxValue.Settled -> {}
                                 }
                                 false

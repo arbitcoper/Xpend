@@ -24,7 +24,7 @@ An Android personal finance and expense tracking app built with Kotlin and Jetpa
   - **Quick-Confirm Overlay:** Pops up a floating overlay (`QuickConfirmOverlayService`)—queuing multiple back-to-back payments—or translucent sheet (`QuickConfirmActivity`) after payments so you can review, edit, or categorize a transaction right away.
   - **Optional Background Monitor:** Foreground service (`BackgroundMonitorService`) to help keep auto-detection active on devices with aggressive battery optimization.
 - **Activity, Accounts, Rules & Trash**
-  - Track expenses, income, and transfers across multiple accounts (`AccountsScreen`) with a review badge for unconfirmed transactions (`ActivityScreen`) and swipeable bottom-tab navigation.
+  - Track expenses, income, and transfers across multiple accounts (`AccountsScreen`, with optional linked debit card last-4 matching for auto-detection) alongside a review badge for unconfirmed transactions (`ActivityScreen`) and swipeable bottom-tab navigation.
   - Swipe right on transactions in Activity to pin them to **Starred Transactions** (`StarredScreen`), assign primary and optional secondary categories, tags, and customizable merchant auto-categorization rules.
   - Recover deleted transactions and split records within 30 days or permanently remove them from **Trash** (`TrashScreen`).
 - **Budgets, Planning & Analytics**

@@ -39,6 +39,7 @@ data class AccountEntity(
     val name: String,
     val type: AccountType,
     val last4Digits: String = "",
+    val debitCardLast4: String = "",
     val balancePaise: Long = 0L,
     val creditLimitPaise: Long = 0L,
     val billingDayOfMonth: Int = 1,

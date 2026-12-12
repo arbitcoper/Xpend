@@ -37,6 +37,7 @@ import com.xpend.app.data.db.PersonEntity
 import com.xpend.app.data.db.SplitDirection
 import com.xpend.app.data.db.SplitRecordEntity
 import com.xpend.app.ui.XpendViewModel
+import com.xpend.app.ui.components.AutoShrinkText
 import com.xpend.app.ui.components.ConfirmDeleteSheet
 import com.xpend.app.ui.components.DateTimePickerRow
 import com.xpend.app.ui.components.XpendCard
@@ -251,11 +252,12 @@ fun PeopleAndSplitsScreen(
                         OutlinedButton(
                             onClick = { contactPicker.launch(null) },
                             shape = RoundedCornerShape(24.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.Contacts, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Import contact", maxLines = 1)
+                            AutoShrinkText("Import contact", initialFontSize = 13.sp)
                         }
                         Button(
                             onClick = {
@@ -263,11 +265,12 @@ fun PeopleAndSplitsScreen(
                                 showPersonSheet = true
                             },
                             shape = RoundedCornerShape(24.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add Person", maxLines = 1)
+                            AutoShrinkText("Add Person", initialFontSize = 13.sp)
                         }
                     }
                 }
@@ -569,8 +572,9 @@ private fun PersonLedgerDetail(
                                             }
                                         },
                                         shape = RoundedCornerShape(20.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                         modifier = Modifier.weight(1f)
-                                    ) { Text("WhatsApp", fontSize = 12.sp) }
+                                    ) { AutoShrinkText("WhatsApp", initialFontSize = 12.sp) }
 
                                     OutlinedButton(
                                         onClick = {
@@ -581,8 +585,9 @@ private fun PersonLedgerDetail(
                                             runCatching { context.startActivity(smsIntent) }
                                         },
                                         shape = RoundedCornerShape(20.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                         modifier = Modifier.weight(1f)
-                                    ) { Text("SMS", fontSize = 12.sp) }
+                                    ) { AutoShrinkText("SMS", initialFontSize = 12.sp) }
 
                                     OutlinedButton(
                                         onClick = {
@@ -597,8 +602,9 @@ private fun PersonLedgerDetail(
                                             )
                                         },
                                         shape = RoundedCornerShape(20.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                         modifier = Modifier.weight(1f)
-                                    ) { Text("Share", fontSize = 12.sp) }
+                                    ) { AutoShrinkText("Share", initialFontSize = 12.sp) }
                                 }
                             }
                         }

@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xpend.app.util.FormatUtils
@@ -446,4 +448,31 @@ fun DateTimePickerRow(
             dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } }
         )
     }
+}
+
+@Composable
+fun AutoShrinkText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    initialFontSize: TextUnit = 13.sp,
+    minFontSize: TextUnit = 9.sp,
+    fontWeight: FontWeight? = null
+) {
+    var fontSize by remember(text, initialFontSize) { mutableStateOf(initialFontSize) }
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { result ->
+            if (result.didOverflowWidth && fontSize > minFontSize) {
+                fontSize = (fontSize.value - 0.8f).coerceAtLeast(minFontSize.value).sp
+            }
+        }
+    )
 }

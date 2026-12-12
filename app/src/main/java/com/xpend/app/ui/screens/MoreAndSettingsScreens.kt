@@ -290,13 +290,15 @@ fun BackupScreen(vm: XpendViewModel, onBack: () -> Unit) {
                             isBusy = false
                         }
                     },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Upload to Drive") }
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                ) { com.xpend.app.ui.components.AutoShrinkText("Upload to Drive", initialFontSize = 13.sp) }
                 OutlinedButton(
                     enabled = !isBusy,
                     onClick = { createBackupLauncher.launch(BackupManager.defaultBackupFilename()) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Save File") }
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                ) { com.xpend.app.ui.components.AutoShrinkText("Save File", initialFontSize = 13.sp) }
             }
         }
 
@@ -343,13 +345,15 @@ fun BackupScreen(vm: XpendViewModel, onBack: () -> Unit) {
                             isBusy = false
                         }
                     },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Restore Link") }
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                ) { com.xpend.app.ui.components.AutoShrinkText("Restore Link", initialFontSize = 13.sp) }
                 OutlinedButton(
                     enabled = !isBusy,
                     onClick = { restoreBackupLauncher.launch(arrayOf("*/*")) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Pick File / Drive") }
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                ) { com.xpend.app.ui.components.AutoShrinkText("Pick File / Drive", initialFontSize = 13.sp) }
             }
         }
         Spacer(modifier = Modifier.height(24.dp))

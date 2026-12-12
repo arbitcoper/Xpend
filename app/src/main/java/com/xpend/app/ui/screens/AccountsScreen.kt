@@ -261,6 +261,7 @@ private fun AccountEditorSheet(
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var type by remember { mutableStateOf(initial?.type ?: AccountType.SAVINGS) }
     var last4 by remember { mutableStateOf(initial?.last4Digits ?: "") }
+    var debitCardLast4 by remember { mutableStateOf(initial?.debitCardLast4 ?: "") }
     var balanceText by remember {
         mutableStateOf(if (initial != null) String.format("%.2f", initial.balancePaise / 100.0) else "0.00")
     }
@@ -299,7 +300,10 @@ private fun AccountEditorSheet(
             }
             OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Account Name") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
             if (type != AccountType.CASH) {
-                OutlinedTextField(value = last4, onValueChange = { last4 = it.take(4) }, label = { Text("Last 4 Digits (for SMS matching)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = last4, onValueChange = { last4 = it.filter(Char::isDigit).take(4) }, label = { Text("Last 4 Digits (A/c or Card)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            }
+            if (type == AccountType.SAVINGS || type == AccountType.CURRENT) {
+                OutlinedTextField(value = debitCardLast4, onValueChange = { debitCardLast4 = it.filter(Char::isDigit).take(4) }, label = { Text("Linked Debit Card Last 4 (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
             }
             OutlinedTextField(value = balanceText, onValueChange = { balanceText = it }, label = { Text(if (type == AccountType.CREDIT_CARD) "Current Balance / Due (-ve)" else "Current Balance (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
             if (type == AccountType.CREDIT_CARD) {
@@ -314,6 +318,7 @@ private fun AccountEditorSheet(
                         name = name.ifBlank { type.name },
                         type = type,
                         last4Digits = last4.trim(),
+                        debitCardLast4 = if (type == AccountType.SAVINGS || type == AccountType.CURRENT) debitCardLast4.trim() else "",
                         balancePaise = balPaise,
                         creditLimitPaise = limPaise,
                         dueDayOfMonth = (dueDay.toIntOrNull() ?: 20).coerceIn(1, 28)

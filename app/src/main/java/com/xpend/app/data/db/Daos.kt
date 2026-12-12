@@ -19,7 +19,7 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE id = :id")
     suspend fun getById(id: Long): AccountEntity?
 
-    @Query("SELECT * FROM accounts WHERE last4Digits = :last4 AND isArchived = 0 LIMIT 1")
+    @Query("SELECT * FROM accounts WHERE (last4Digits = :last4 OR debitCardLast4 = :last4) AND isArchived = 0 LIMIT 1")
     suspend fun findByLast4(last4: String): AccountEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

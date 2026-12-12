@@ -34,13 +34,18 @@ object AutoDetectionEngine {
 
         val accounts = repo.getAllAccounts()
         val matchedAccount = if (parsed.accountLast4.isNotBlank()) {
-            accounts.firstOrNull { it.last4Digits == parsed.accountLast4 }
+            accounts.firstOrNull {
+                it.last4Digits == parsed.accountLast4 || it.debitCardLast4 == parsed.accountLast4
+            }
         } else {
             null
         } ?: accounts.firstOrNull() ?: return@withContext
 
         val matchedToAccount = if (parsed.toAccountLast4.isNotBlank()) {
-            accounts.firstOrNull { it.last4Digits == parsed.toAccountLast4 && it.id != matchedAccount.id }
+            accounts.firstOrNull {
+                (it.last4Digits == parsed.toAccountLast4 || it.debitCardLast4 == parsed.toAccountLast4) &&
+                    it.id != matchedAccount.id
+            }
         } else {
             null
         } ?: if (parsed.type == TransactionType.TRANSFER) accounts.firstOrNull { it.id != matchedAccount.id } else null

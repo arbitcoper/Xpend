@@ -40,6 +40,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xpend.app.data.prefs.ThemeMode
 import com.xpend.app.ui.XpendViewModel
+import com.xpend.app.ui.components.AutoShrinkText
 import com.xpend.app.ui.screens.*
 import com.xpend.app.ui.theme.XpendColors
 import com.xpend.app.ui.theme.XpendTheme
@@ -143,7 +144,7 @@ private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
         moreSubRoute = null
     }
     BackHandler(enabled = moreSubRoute == null && pagerState.currentPage != 0) {
-        scope.launch { pagerState.animateScrollToPage(0) }
+        scope.launch { pagerState.scrollToPage(0) }
     }
 
     AnimatedContent(
@@ -189,7 +190,7 @@ private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
                     XpendBottomNavBar(
                         selectedTab = pagerState.currentPage,
                         reviewCount = reviewCount,
-                        onSelectTab = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } }
+                        onSelectTab = { idx -> scope.launch { pagerState.scrollToPage(idx) } }
                     )
                 }
             ) { inner ->
@@ -214,25 +215,48 @@ private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
 @Composable
 private fun MoneyHubScreen(vm: XpendViewModel) {
     var segment by remember { mutableIntStateOf(0) }
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
-            FilterChip(
-                selected = segment == 0,
-                onClick = { segment = 0 },
-                label = { Text("🏦 Accounts & Cards") },
-                modifier = Modifier.weight(1f)
-            )
-            FilterChip(
-                selected = segment == 1,
-                onClick = { segment = 1 },
-                label = { Text("🎯 Budgets") },
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf("🏦 Accounts & Cards", "🎯 Budgets").forEachIndexed { idx, label ->
+                    val selected = segment == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (selected) XpendColors.AccentViolet.copy(alpha = 0.16f)
+                                else androidx.compose.ui.graphics.Color.Transparent
+                            )
+                            .clickable { segment = idx }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AutoShrinkText(
+                            text = label,
+                            initialFontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) XpendColors.AccentViolet else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
         Box(modifier = Modifier.weight(1f)) {
             if (segment == 0) AccountsScreen(vm = vm) else BudgetsScreen(vm = vm)
