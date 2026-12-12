@@ -414,6 +414,26 @@ fun SettingsScreen(vm: XpendViewModel, onBack: () -> Unit, onOpenOnboarding: () 
                 }
             }
             item {
+                val app = context.applicationContext as? com.xpend.app.XpendApplication
+                var adaptCount by remember { mutableIntStateOf(app?.mlPersonalizer?.getFeedbackCount() ?: 0) }
+                XpendCard {
+                    Text("🧠 ON-DEVICE ML ENGINE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = XpendColors.AccentViolet)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Offline classifier active (0 data leaves phone) · $adaptCount local adaptation(s) learned from your Confirm/Trash actions.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (adaptCount > 0) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(onClick = {
+                            app?.mlPersonalizer?.reset()
+                            adaptCount = 0
+                        }) { Text("Reset Local Adaptations") }
+                    }
+                }
+            }
+            item {
                 OutlinedButton(
                     onClick = {
                         val intent = android.content.Intent(

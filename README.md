@@ -20,7 +20,7 @@ An Android personal finance and expense tracking app built with Kotlin and Jetpa
 ## Features
 
 - **Automatic Transaction Detection**
-  - **SMS & Notification Parsing:** Detects bank/UPI/card debits and credits via `SmsTransactionReceiver` and `XpendNotificationListenerService` while filtering out OTPs and failed transactions.
+  - **SMS & Notification Parsing + On-Device ML:** Detects bank/UPI/card debits, credits, and transfers via `SmsTransactionReceiver` and `XpendNotificationListenerService`, combining rule-based parsing with an offline TF-IDF + Logistic Regression classifier (`TxMlClassifier`) and `OnDevicePersonalizer` that learns locally from your Confirm/Trash feedback while filtering out OTPs and failed transactions.
   - **Quick-Confirm Overlay:** Pops up a floating overlay (`QuickConfirmOverlayService`)—queuing multiple back-to-back payments—or translucent sheet (`QuickConfirmActivity`) after payments so you can review, edit, or categorize a transaction right away.
   - **Optional Background Monitor:** Foreground service (`BackgroundMonitorService`) to help keep auto-detection active on devices with aggressive battery optimization.
 - **Activity, Accounts, Rules & Trash**
@@ -65,6 +65,7 @@ app/src/
 │   │   │   ├── prefs/                    # App settings & preferences
 │   │   │   └── repo/                     # Repository layer
 │   │   ├── detection/                    # SMS receiver, notification listener, parser & monitor service
+│   │   ├── ml/                           # Offline TF-IDF classifier & on-device feedback personalizer
 │   │   ├── export/                       # CSV/Excel/PDF exporter & encrypted backup manager
 │   │   ├── overlay/                      # Post-payment quick-confirm overlay & activity
 │   │   ├── ui/

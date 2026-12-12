@@ -2,6 +2,8 @@ package com.xpend.app.detection
 
 import com.xpend.app.data.db.TransactionSource
 import com.xpend.app.data.db.TransactionType
+import com.xpend.app.ml.TxMlClass
+import com.xpend.app.ml.TxMlPrediction
 import kotlin.math.roundToLong
 
 data class ParsedTransaction(
@@ -98,9 +100,18 @@ object TransactionParser {
         "money.jupiter"                           // Jupiter
     )
 
-    fun parseSms(sender: String, body: String, timestamp: Long): ParsedTransaction? {
+    fun parseSms(
+        sender: String,
+        body: String,
+        timestamp: Long,
+        mlPrediction: TxMlPrediction? = null
+    ): ParsedTransaction? {
         val lower = body.lowercase()
-        if (shouldIgnore(lower)) return null
+        if (HARD_IGNORE_KEYWORDS.any { lower.contains(it) }) return null
+        if (mlPrediction != null && mlPrediction.predictedClass == TxMlClass.IGNORE && mlPrediction.ignoreProb >= 0.72f) {
+            return null
+        }
+        if (mlPrediction == null && shouldIgnore(lower)) return null
 
         val hasBankCue = lower.contains("a/c") || lower.contains("acct") ||
             lower.contains("upi") || lower.contains("card") ||
@@ -108,7 +119,7 @@ object TransactionParser {
             sender.any { it.isLetter() }
         if (!hasBankCue) return null
 
-        val type = detectType(lower) ?: return null
+        val type = resolveType(lower, mlPrediction) ?: return null
         val amountPaise = extractAmountPaise(body) ?: return null
         if (amountPaise <= 0L) return null
 
@@ -142,12 +153,17 @@ object TransactionParser {
         packageName: String,
         title: String,
         text: String,
-        timestamp: Long
+        timestamp: Long,
+        mlPrediction: TxMlPrediction? = null
     ): ParsedTransaction? {
         val combined = "$title\n$text".trim()
         val lower = combined.lowercase()
         if (combined.isBlank()) return null
-        if (shouldIgnore(lower)) return null
+        if (HARD_IGNORE_KEYWORDS.any { lower.contains(it) }) return null
+        if (mlPrediction != null && mlPrediction.predictedClass == TxMlClass.IGNORE && mlPrediction.ignoreProb >= 0.72f) {
+            return null
+        }
+        if (mlPrediction == null && shouldIgnore(lower)) return null
 
         val isKnownPaymentApp = packageName in KNOWN_PAYMENT_PACKAGES
         val hasPaymentCue = isKnownPaymentApp ||
@@ -160,7 +176,7 @@ object TransactionParser {
 
         if (!hasPaymentCue) return null
 
-        val type = detectType(lower) ?: return null
+        val type = resolveType(lower, mlPrediction) ?: return null
         val amountPaise = extractAmountPaise(combined) ?: return null
         if (amountPaise <= 0L) return null
 
@@ -195,6 +211,27 @@ object TransactionParser {
         val hasPromo = PROMO_ONLY_KEYWORDS.any { lower.contains(it) }
         if (hasPromo && STRONG_TX_VERBS.none { lower.contains(it) }) return true
         return false
+    }
+
+    private fun resolveType(lower: String, mlPrediction: TxMlPrediction?): TransactionType? {
+        val deterministic = detectType(lower)
+        if (deterministic == TransactionType.TRANSFER) return TransactionType.TRANSFER
+        if (mlPrediction != null && mlPrediction.predictedClass != TxMlClass.IGNORE && mlPrediction.confidence >= 0.70f) {
+            return when (mlPrediction.predictedClass) {
+                TxMlClass.EXPENSE -> TransactionType.EXPENSE
+                TxMlClass.INCOME -> TransactionType.INCOME
+                TxMlClass.TRANSFER -> TransactionType.TRANSFER
+                TxMlClass.IGNORE -> deterministic
+            }
+        }
+        return deterministic ?: if (mlPrediction != null && mlPrediction.predictedClass != TxMlClass.IGNORE && mlPrediction.confidence >= 0.55f) {
+            when (mlPrediction.predictedClass) {
+                TxMlClass.EXPENSE -> TransactionType.EXPENSE
+                TxMlClass.INCOME -> TransactionType.INCOME
+                TxMlClass.TRANSFER -> TransactionType.TRANSFER
+                TxMlClass.IGNORE -> null
+            }
+        } else null
     }
 
     private fun detectType(lower: String): TransactionType? {

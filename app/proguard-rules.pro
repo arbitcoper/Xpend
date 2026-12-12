@@ -1,1 +1,3 @@
--keep class com.xpend.app.data.backup.** { *; }
+-keep class com.xpend.app.export.** { *; }
+-keep class com.xpend.app.ml.** { *; }
+-keep class com.xpend.app.data.db.** { *; }

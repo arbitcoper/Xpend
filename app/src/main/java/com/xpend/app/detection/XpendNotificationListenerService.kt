@@ -38,11 +38,13 @@ class XpendNotificationListenerService : NotificationListenerService() {
             }
         }
 
+        val mlPred = app.mlClassifier.predict("$title\n$text", app.mlPersonalizer)
         val parsed = TransactionParser.parseNotification(
             packageName = sbn.packageName,
             title = title,
             text = text,
-            timestamp = sbn.postTime
+            timestamp = sbn.postTime,
+            mlPrediction = mlPred
         ) ?: return
 
         serviceScope.launch {

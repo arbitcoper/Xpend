@@ -5,9 +5,12 @@ import com.xpend.app.data.db.TransactionSource
 import com.xpend.app.data.db.TransactionType
 import com.xpend.app.detection.TransactionParser
 import com.xpend.app.export.BackupManager
+import com.xpend.app.ml.TxMlClass
+import com.xpend.app.ml.TxMlClassifier
 import com.xpend.app.ui.screens.BudgetPaceCalculator
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 
 class TransactionParserTest {
 
@@ -172,5 +175,53 @@ class TransactionParserTest {
         assertNotNull(rcsNotif)
         assertEquals(TransactionType.INCOME, rcsNotif!!.type)
         assertEquals(250000L, rcsNotif.amountPaise)
+    }
+
+    @Test
+    fun offlineMlClassifierRejectsPromosAndClassifiesTransactions() {
+        val modelFile = listOf(
+            File("src/main/assets/xpend_tx_model.json"),
+            File("app/src/main/assets/xpend_tx_model.json")
+        ).first { it.exists() }
+        val classifier = TxMlClassifier(modelFile.readText())
+
+        val promo = "Congrats! Rs 500 cashback is waiting for you on Google Pay! Claim now"
+        val promoPred = classifier.predict(promo)
+        assertEquals(TxMlClass.IGNORE, promoPred.predictedClass)
+        assertNull(
+            TransactionParser.parseNotification(
+                "com.google.android.apps.nbu.paisa.user",
+                "Reward",
+                promo,
+                1700000000000L,
+                promoPred
+            )
+        )
+
+        val emi = "Rs. 15,000.00 debited from A/c XX4821 towards Home Loan EMI. Avail cashback offer!"
+        val emiPred = classifier.predict(emi)
+        assertEquals(TxMlClass.EXPENSE, emiPred.predictedClass)
+        assertEquals(
+            TransactionType.EXPENSE,
+            TransactionParser.parseSms("AX-HDFCBK", emi, 1700000000000L, emiPred)?.type
+        )
+
+        val income = "You've got ₹4970 from Rahul on Google Pay!"
+        val incomePred = classifier.predict(income)
+        assertEquals(TxMlClass.INCOME, incomePred.predictedClass)
+        assertEquals(
+            497000L,
+            TransactionParser.parseNotification(
+                "com.google.android.apps.nbu.paisa.user",
+                "Money received",
+                income,
+                1700000000000L,
+                incomePred
+            )?.amountPaise
+        )
+
+        val selfTx = "Self transfer successful: ₹3,000 transferred to your own account XX9012"
+        val selfPred = classifier.predict(selfTx)
+        assertEquals(TxMlClass.TRANSFER, selfPred.predictedClass)
     }
 }

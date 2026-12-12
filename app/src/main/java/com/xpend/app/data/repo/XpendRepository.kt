@@ -2,7 +2,9 @@ package com.xpend.app.data.repo
 
 import android.content.Context
 import androidx.room.withTransaction
+import com.xpend.app.XpendApplication
 import com.xpend.app.data.db.*
+import com.xpend.app.ml.TxMlClass
 import com.xpend.app.widget.XpendWidgetProvider
 import kotlinx.coroutines.flow.Flow
 
@@ -47,6 +49,15 @@ class XpendRepository(
                 db.categoryDao().incrementUsage(newTx.categoryId)
             }
         }
+        // Teach on-device ML personalizer when user confirms or corrects an auto-detected alert
+        if (newTx.rawMessage.isNotBlank() && (oldTx.needsReview && !newTx.needsReview || oldTx.type != newTx.type)) {
+            val targetClass = when (newTx.type) {
+                TransactionType.EXPENSE -> TxMlClass.EXPENSE
+                TransactionType.INCOME -> TxMlClass.INCOME
+                TransactionType.TRANSFER -> TxMlClass.TRANSFER
+            }
+            (appContext.applicationContext as? XpendApplication)?.mlPersonalizer?.learn(newTx.rawMessage, targetClass)
+        }
         XpendWidgetProvider.requestUpdate(appContext)
     }
 
@@ -61,6 +72,10 @@ class XpendRepository(
                     needsReview = false
                 )
             )
+        }
+        // Teach on-device ML personalizer to ignore similar false positives if trashed from Needs Review
+        if (tx.needsReview && tx.rawMessage.isNotBlank()) {
+            (appContext.applicationContext as? XpendApplication)?.mlPersonalizer?.learn(tx.rawMessage, TxMlClass.IGNORE)
         }
         XpendWidgetProvider.requestUpdate(appContext)
     }

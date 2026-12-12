@@ -26,7 +26,8 @@ class SmsTransactionReceiver : BroadcastReceiver() {
                 for ((sender, parts) in grouped) {
                     val fullBody = parts.joinToString("") { it.messageBody.orEmpty() }
                     val ts = parts.firstOrNull()?.timestampMillis ?: System.currentTimeMillis()
-                    val parsed = TransactionParser.parseSms(sender, fullBody, ts)
+                    val mlPred = app.mlClassifier.predict(fullBody, app.mlPersonalizer)
+                    val parsed = TransactionParser.parseSms(sender, fullBody, ts, mlPred)
                     if (parsed != null) {
                         AutoDetectionEngine.processParsedTransaction(context, parsed)
                     }

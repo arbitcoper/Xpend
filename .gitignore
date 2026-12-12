@@ -58,3 +58,7 @@ signing.properties
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Python ML training script artifacts
+__pycache__/
+*.pyc
