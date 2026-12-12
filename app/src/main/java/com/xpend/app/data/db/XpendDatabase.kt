@@ -48,7 +48,7 @@ class XpendTypeConverters {
         SavingsGoalEntity::class,
         TagEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(XpendTypeConverters::class)
@@ -83,9 +83,17 @@ abstract class XpendDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transactions ADD COLUMN isStarred INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE split_records ADD COLUMN isDeleted INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE split_records ADD COLUMN deletedAt INTEGER")
+            }
+        }
+
         private fun buildDatabase(context: Context): XpendDatabase {
             return Room.databaseBuilder(context, XpendDatabase::class.java, "xpend_ledger.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
         }
 

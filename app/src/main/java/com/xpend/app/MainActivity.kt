@@ -19,7 +19,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
@@ -129,7 +132,8 @@ class MainActivity : FragmentActivity() {
 
 @Composable
 private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 5 })
+    val scope = rememberCoroutineScope()
     var moreSubRoute by remember { mutableStateOf<String?>(null) }
     var consumeAdd by remember { mutableStateOf(openAddImmediately) }
     val reviewCount by vm.needsReviewCount.collectAsState()
@@ -138,8 +142,8 @@ private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
     BackHandler(enabled = moreSubRoute != null) {
         moreSubRoute = null
     }
-    BackHandler(enabled = moreSubRoute == null && selectedTab != 0) {
-        selectedTab = 0
+    BackHandler(enabled = moreSubRoute == null && pagerState.currentPage != 0) {
+        scope.launch { pagerState.animateScrollToPage(0) }
     }
 
     AnimatedContent(
@@ -163,6 +167,7 @@ private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
                         "recurring" -> RecurringAndSubsScreen(vm = vm, onBack = { moreSubRoute = null })
                         "goals" -> GoalsScreen(vm = vm, onBack = { moreSubRoute = null })
                         "rules" -> MerchantRulesAndCategoriesScreen(vm = vm, onBack = { moreSubRoute = null })
+                        "starred" -> StarredScreen(vm = vm, onBack = { moreSubRoute = null })
                         "trash" -> TrashScreen(vm = vm, onBack = { moreSubRoute = null })
                         "export" -> ExportScreen(vm = vm, onBack = { moreSubRoute = null })
                         "backup" -> BackupScreen(vm = vm, onBack = { moreSubRoute = null })
@@ -182,17 +187,16 @@ private fun XpendMainShell(vm: XpendViewModel, openAddImmediately: Boolean) {
             Scaffold(
                 bottomBar = {
                     XpendBottomNavBar(
-                        selectedTab = selectedTab,
+                        selectedTab = pagerState.currentPage,
                         reviewCount = reviewCount,
-                        onSelectTab = { selectedTab = it }
+                        onSelectTab = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } }
                     )
                 }
             ) { inner ->
-                Crossfade(
-                    targetState = selectedTab,
-                    animationSpec = tween(durationMillis = 90),
-                    modifier = Modifier.fillMaxSize().padding(inner),
-                    label = "tab_transition"
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.fillMaxSize().padding(inner)
                 ) { tab ->
                     when (tab) {
                         0 -> ActivityScreen(vm = vm, openAddImmediately = consumeAdd, onAddConsumed = { consumeAdd = false })

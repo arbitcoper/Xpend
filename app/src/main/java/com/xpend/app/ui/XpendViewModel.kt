@@ -21,6 +21,7 @@ class XpendViewModel(application: Application) : AndroidViewModel(application) {
     val accounts = repo.accounts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val categories = repo.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val transactions = repo.transactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val starredTransactions = repo.starredTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val trashTransactions = repo.trashTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val needsReview = repo.needsReviewTransactions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val needsReviewCount = repo.needsReviewCount.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
@@ -28,6 +29,7 @@ class XpendViewModel(application: Application) : AndroidViewModel(application) {
     val merchantRules = repo.merchantRules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val people = repo.people.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val splitRecords = repo.splitRecords.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val trashSplitRecords = repo.trashSplitRecords.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val recurringRules = repo.recurringRules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val subscriptions = repo.subscriptions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val savingsGoals = repo.savingsGoals.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -44,6 +46,7 @@ class XpendViewModel(application: Application) : AndroidViewModel(application) {
     fun updateTransaction(oldTx: TransactionEntity, newTx: TransactionEntity) = viewModelScope.launch {
         repo.updateTransaction(oldTx, newTx)
     }
+    fun toggleStar(tx: TransactionEntity) = viewModelScope.launch { repo.toggleStar(tx) }
     fun deleteTransaction(tx: TransactionEntity) = viewModelScope.launch { repo.deleteTransaction(tx) }
     fun restoreTransaction(tx: TransactionEntity) = viewModelScope.launch { repo.restoreTransaction(tx) }
     fun permanentlyDeleteTransaction(tx: TransactionEntity) = viewModelScope.launch { repo.permanentlyDeleteTransaction(tx) }
@@ -70,6 +73,8 @@ class XpendViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveSplitRecord(record: SplitRecordEntity) = viewModelScope.launch { repo.saveSplitRecord(record) }
     fun deleteSplitRecord(record: SplitRecordEntity) = viewModelScope.launch { repo.deleteSplitRecord(record) }
+    fun restoreSplitRecord(record: SplitRecordEntity) = viewModelScope.launch { repo.restoreSplitRecord(record) }
+    fun permanentlyDeleteSplitRecord(record: SplitRecordEntity) = viewModelScope.launch { repo.permanentlyDeleteSplitRecord(record) }
 
     fun saveRecurringRule(rule: RecurringRuleEntity) = viewModelScope.launch { repo.saveRecurringRule(rule) }
     fun deleteRecurringRule(rule: RecurringRuleEntity) = viewModelScope.launch { repo.deleteRecurringRule(rule) }

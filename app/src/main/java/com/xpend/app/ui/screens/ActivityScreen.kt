@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.xpend.app.data.db.*
 import com.xpend.app.ui.XpendViewModel
 import com.xpend.app.ui.components.ConfirmDeleteSheet
+import com.xpend.app.ui.components.DateTimePickerRow
 import com.xpend.app.ui.components.XpendCard
 import com.xpend.app.ui.components.XpendPill
 import com.xpend.app.ui.components.categoryEmoji
@@ -338,14 +339,52 @@ fun ActivityScreen(
                         val cat = tx.categoryId?.let { categoryMap[it] }
                         val secCat = tx.secondaryCategoryId?.let { categoryMap[it] }
                         val acc = accountMap[tx.accountId]
-                        TransactionRowCard(
-                            tx = tx,
-                            category = cat,
-                            secondaryCategory = secCat,
-                            account = acc,
-                            onClick = { editingTx = tx; showAddSheet = true },
-                            onQuickConfirm = { vm.confirmTransaction(tx) }
+                        val dismissState = rememberSwipeToDismissBoxState(
+                            confirmValueChange = { value ->
+                                when (value) {
+                                    SwipeToDismissBoxValue.StartToEnd -> vm.toggleStar(tx)
+                                    SwipeToDismissBoxValue.EndToStart -> pendingDeleteTx = tx
+                                    SwipeToDismissBoxValue.Settled -> {}
+                                }
+                                false
+                            }
                         )
+                        SwipeToDismissBox(
+                            state = dismissState,
+                            backgroundContent = {
+                                val dir = dismissState.dismissDirection
+                                val bgColor = when (dir) {
+                                    SwipeToDismissBoxValue.StartToEnd -> Color(0xFFEAB308).copy(alpha = 0.22f)
+                                    SwipeToDismissBoxValue.EndToStart -> XpendColors.Danger.copy(alpha = 0.22f)
+                                    SwipeToDismissBoxValue.Settled -> Color.Transparent
+                                }
+                                val align = if (dir == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd
+                                val label = if (dir == SwipeToDismissBoxValue.StartToEnd) {
+                                    if (tx.isStarred) "☆ Unstar" else "⭐ Star"
+                                } else {
+                                    "🗑️ Trash"
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(bgColor)
+                                        .padding(horizontal = 20.dp),
+                                    contentAlignment = align
+                                ) {
+                                    Text(label, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                            }
+                        ) {
+                            TransactionRowCard(
+                                tx = tx,
+                                category = cat,
+                                secondaryCategory = secCat,
+                                account = acc,
+                                onClick = { editingTx = tx; showAddSheet = true },
+                                onQuickConfirm = { vm.confirmTransaction(tx) }
+                            )
+                        }
                     }
                 }
             }
@@ -420,15 +459,21 @@ private fun TransactionRowCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = tx.merchantName,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    maxLines = 1
-                )
-                if (tx.note.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (tx.isStarred) {
+                        Text("⭐ ", fontSize = 13.sp)
+                    }
                     Text(
-                        text = tx.note,
+                        text = tx.merchantName,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        maxLines = 1
+                    )
+                }
+                val displayNote = listOf(tx.description, tx.note).filter { it.isNotBlank() }.joinToString(" · ")
+                if (displayNote.isNotBlank()) {
+                    Text(
+                        text = displayNote,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2
@@ -621,12 +666,18 @@ fun TransactionEditorSheet(
         mutableStateOf(if (initial != null) String.format("%.2f", initial.amountPaise / 100.0) else "")
     }
     var merchant by remember { mutableStateOf(initial?.merchantName ?: "") }
-    var note by remember { mutableStateOf(initial?.note ?: "") }
+    var note by remember {
+        mutableStateOf(
+            if (initial != null) listOf(initial.description, initial.note).filter { it.isNotBlank() }.joinToString("\n")
+            else ""
+        )
+    }
     var categoryId by remember { mutableStateOf(initial?.categoryId ?: categories.firstOrNull()?.id) }
     var secondaryCategoryId by remember { mutableStateOf(initial?.secondaryCategoryId) }
     var accountId by remember { mutableStateOf(initial?.accountId ?: accounts.firstOrNull()?.id ?: 1L) }
     var toAccountId by remember { mutableStateOf(initial?.toAccountId ?: accounts.getOrNull(1)?.id) }
     var personId by remember { mutableStateOf(initial?.personId) }
+    var timestamp by remember { mutableLongStateOf(initial?.timestamp ?: System.currentTimeMillis()) }
 
     var primaryDropdownOpen by remember { mutableStateOf(false) }
     var secondaryDropdownOpen by remember { mutableStateOf(false) }
@@ -701,7 +752,7 @@ fun TransactionEditorSheet(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text("Notes (multi-line supported)") },
+                label = { Text("Notes") },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 singleLine = false,
                 minLines = 2,
@@ -709,6 +760,9 @@ fun TransactionEditorSheet(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
+
+            Text("DATE & TIME", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DateTimePickerRow(timestampMillis = timestamp, onTimestampChange = { timestamp = it })
 
             Text("ACCOUNT", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -848,12 +902,14 @@ fun TransactionEditorSheet(
                             type = type,
                             amountPaise = paise,
                             merchantName = merchant.ifBlank { type.name },
+                            description = "",
                             note = note.trim(),
                             categoryId = if (type == TransactionType.TRANSFER) null else categoryId,
                             secondaryCategoryId = if (type == TransactionType.TRANSFER) null else secondaryCategoryId,
                             accountId = accountId,
                             toAccountId = if (type == TransactionType.TRANSFER) toAccountId else null,
                             personId = personId,
+                            timestamp = timestamp,
                             needsReview = false
                         )
                         onSave(tx)

@@ -13,6 +13,7 @@ class XpendRepository(
     val accounts: Flow<List<AccountEntity>> = db.accountDao().observeAll()
     val categories: Flow<List<CategoryEntity>> = db.categoryDao().observeAll()
     val transactions: Flow<List<TransactionEntity>> = db.transactionDao().observeAll()
+    val starredTransactions: Flow<List<TransactionEntity>> = db.transactionDao().observeStarred()
     val trashTransactions: Flow<List<TransactionEntity>> = db.transactionDao().observeTrash()
     val needsReviewTransactions: Flow<List<TransactionEntity>> = db.transactionDao().observeNeedsReview()
     val needsReviewCount: Flow<Int> = db.transactionDao().observeNeedsReviewCount()
@@ -20,6 +21,7 @@ class XpendRepository(
     val merchantRules: Flow<List<MerchantRuleEntity>> = db.merchantRuleDao().observeAll()
     val people: Flow<List<PersonEntity>> = db.personDao().observeAll()
     val splitRecords: Flow<List<SplitRecordEntity>> = db.splitRecordDao().observeAll()
+    val trashSplitRecords: Flow<List<SplitRecordEntity>> = db.splitRecordDao().observeTrash()
     val recurringRules: Flow<List<RecurringRuleEntity>> = db.recurringRuleDao().observeAll()
     val subscriptions: Flow<List<SubscriptionEntity>> = db.subscriptionDao().observeAll()
     val savingsGoals: Flow<List<SavingsGoalEntity>> = db.savingsGoalDao().observeAll()
@@ -77,9 +79,14 @@ class XpendRepository(
         db.transactionDao().delete(tx)
     }
 
+    suspend fun toggleStar(tx: TransactionEntity) {
+        db.transactionDao().update(tx.copy(isStarred = !tx.isStarred))
+    }
+
     suspend fun purgeExpiredTrash() {
         val cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
         db.transactionDao().purgeExpiredTrash(cutoff)
+        db.splitRecordDao().purgeExpiredTrash(cutoff)
     }
 
     private suspend fun applyBalanceEffect(tx: TransactionEntity, sign: Int) {
@@ -148,7 +155,15 @@ class XpendRepository(
     }
 
     suspend fun saveSplitRecord(record: SplitRecordEntity): Long = db.splitRecordDao().insert(record)
-    suspend fun deleteSplitRecord(record: SplitRecordEntity) = db.splitRecordDao().delete(record)
+    suspend fun deleteSplitRecord(record: SplitRecordEntity) {
+        if (record.isDeleted) return
+        db.splitRecordDao().update(record.copy(isDeleted = true, deletedAt = System.currentTimeMillis()))
+    }
+    suspend fun restoreSplitRecord(record: SplitRecordEntity) {
+        if (!record.isDeleted) return
+        db.splitRecordDao().update(record.copy(isDeleted = false, deletedAt = null))
+    }
+    suspend fun permanentlyDeleteSplitRecord(record: SplitRecordEntity) = db.splitRecordDao().delete(record)
 
     suspend fun saveRecurringRule(rule: RecurringRuleEntity): Long = db.recurringRuleDao().insert(rule)
     suspend fun deleteRecurringRule(rule: RecurringRuleEntity) = db.recurringRuleDao().delete(rule)

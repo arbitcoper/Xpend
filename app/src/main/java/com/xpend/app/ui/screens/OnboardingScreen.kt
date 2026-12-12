@@ -186,7 +186,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            "Google Drive Xpend_bak backups, CSV/Excel/PDF exports & all pro features unlocked free.",
+                            "Google Drive & local .xpend backups, CSV/Excel/PDF exports & all pro features unlocked free.",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -19,14 +19,26 @@ data class ParsedTransaction(
 
 object TransactionParser {
 
-    private val IGNORE_KEYWORDS = listOf(
+    private val HARD_IGNORE_KEYWORDS = listOf(
         "otp", "one time password", "verification code", "verify your",
         "upi pin", "mpin", "atm pin", "pin is", "enter pin", "cvv", "password",
         "failed", "declined", "unsuccessful", "could not be processed",
-        "due soon", "reminder", "offer", "cashback up to", "win ",
-        "pre-approved", "loan", "kyc", "collect request", "has requested",
-        "requested money", "mandate created", "e-mandate"
+        "collect request", "has requested", "requested money",
+        "mandate created", "e-mandate", "kyc"
     )
+
+    private val PROMO_ONLY_KEYWORDS = listOf(
+        "due soon", "reminder", "offer", "cashback up to", "win ",
+        "pre-approved", "apply now", "loan"
+    )
+
+    private val STRONG_TX_VERBS = listOf(
+        "debited", "credited", "withdrawn", "deducted", "deposited",
+        "spent", "paid", "received", "emi"
+    )
+
+    private val DR_ABBR_REGEX = Regex("""\bdr\b""")
+    private val CR_ABBR_REGEX = Regex("""\bcr\b""")
 
     private val TRANSFER_KEYWORDS = listOf(
         "self transfer", "self-transfer", "transferred to self", "sent to self",
@@ -36,7 +48,9 @@ object TransactionParser {
 
     private val DEBIT_KEYWORDS = listOf(
         "debited", "spent", "paid", "sent", "withdrawn", "charged",
-        "purchase", "txn of", "payment of", "deducted", "used at", "transferred to"
+        "purchase", "txn of", "txn rs", "payment of", "deducted",
+        "used at", "used for", "using your", "using debit card", "using card",
+        "pos ", "ecom", "atm", "wdl", "transferred to"
     )
 
     private val CREDIT_KEYWORDS = listOf(
@@ -50,12 +64,12 @@ object TransactionParser {
     )
 
     private val LAST4_REGEX = Regex(
-        """(?:a/c|acct|account|card|xx+|x\*+|\*{2,4}|ending\s+(?:with\s+|in\s+)?)\s*[x*]*([0-9]{4})\b""",
+        """(?:a/c|acct|account|card|dc|cc|xx+|x\*+|\*{2,4}|ending\s+(?:with\s+|in\s+)?)\s*(?:no\.?\s*)?[x*]*([0-9]{4})\b""",
         RegexOption.IGNORE_CASE
     )
 
     private val MERCHANT_TO_REGEX = Regex(
-        """(?:to|at|towards|for|merchant|vpa)\s+([A-Za-z0-9@._&\-\s]{2,36}?)(?:\s+(?:on|via|using|ref|utr|avl|bal|info|from|through|upi)|\s*[.,;\n]|$)""",
+        """(?:to|at|towards|for|merchant|vpa)\s+(?!rs\.?\b|inr\b|₹|using\b|your\b|[0-9]+(?:\.[0-9]+)?\b)([A-Za-z0-9@._&\-\s]{2,36}?)(?:\s+(?:on|via|using|ref|utr|avl|bal|info|from|through|upi)|\s*[.,;\n]|$)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -86,7 +100,7 @@ object TransactionParser {
 
     fun parseSms(sender: String, body: String, timestamp: Long): ParsedTransaction? {
         val lower = body.lowercase()
-        if (IGNORE_KEYWORDS.any { lower.contains(it) }) return null
+        if (shouldIgnore(lower)) return null
 
         val hasBankCue = lower.contains("a/c") || lower.contains("acct") ||
             lower.contains("upi") || lower.contains("card") ||
@@ -133,11 +147,13 @@ object TransactionParser {
         val combined = "$title\n$text".trim()
         val lower = combined.lowercase()
         if (combined.isBlank()) return null
-        if (IGNORE_KEYWORDS.any { lower.contains(it) }) return null
+        if (shouldIgnore(lower)) return null
 
         val isKnownPaymentApp = packageName in KNOWN_PAYMENT_PACKAGES
         val hasPaymentCue = isKnownPaymentApp ||
             lower.contains("upi") || lower.contains("debited") ||
+            lower.contains("credited") || lower.contains("withdrawn") ||
+            lower.contains("a/c") || lower.contains("acct") ||
             lower.contains("paid to") || lower.contains("you paid") ||
             lower.contains("money sent") || lower.contains("received") ||
             lower.contains("self transfer")
@@ -174,10 +190,17 @@ object TransactionParser {
         )
     }
 
+    private fun shouldIgnore(lower: String): Boolean {
+        if (HARD_IGNORE_KEYWORDS.any { lower.contains(it) }) return true
+        val hasPromo = PROMO_ONLY_KEYWORDS.any { lower.contains(it) }
+        if (hasPromo && STRONG_TX_VERBS.none { lower.contains(it) }) return true
+        return false
+    }
+
     private fun detectType(lower: String): TransactionType? {
         if (TRANSFER_KEYWORDS.any { lower.contains(it) }) return TransactionType.TRANSFER
-        val isCredit = CREDIT_KEYWORDS.any { lower.contains(it) }
-        val isDebit = DEBIT_KEYWORDS.any { lower.contains(it) }
+        val isCredit = CREDIT_KEYWORDS.any { lower.contains(it) } || CR_ABBR_REGEX.containsMatchIn(lower)
+        val isDebit = DEBIT_KEYWORDS.any { lower.contains(it) } || DR_ABBR_REGEX.containsMatchIn(lower)
         return when {
             isDebit && !isCredit -> TransactionType.EXPENSE
             isCredit && !isDebit -> TransactionType.INCOME

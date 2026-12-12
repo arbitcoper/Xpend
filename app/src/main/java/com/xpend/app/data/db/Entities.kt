@@ -84,6 +84,7 @@ data class TransactionEntity(
     val fingerprint: String = "",
     val needsReview: Boolean = false,
     val receiptUri: String? = null,
+    val isStarred: Boolean = false,
     val isDeleted: Boolean = false,
     val deletedAt: Long? = null
 )
@@ -135,7 +136,9 @@ data class SplitRecordEntity(
     val description: String,
     val dueDateMillis: Long? = null,
     val timestamp: Long = System.currentTimeMillis(),
-    val isSettled: Boolean = false
+    val isSettled: Boolean = false,
+    val isDeleted: Boolean = false,
+    val deletedAt: Long? = null
 )
 
 @Serializable

@@ -312,12 +312,22 @@ object ExportManager {
         return file
     }
 
-    private fun csvEsc(s: String): String = "\"${s.replace("\"", "\"\"")}\""
+    private fun sanitizeSpreadsheetCell(value: String): String {
+        val trimmed = value.trimStart()
+        return if (trimmed.isNotEmpty() && trimmed[0] in charArrayOf('=', '+', '-', '@', '\t', '\r')) {
+            "'$value"
+        } else {
+            value
+        }
+    }
+
+    private fun csvEsc(s: String): String = "\"${sanitizeSpreadsheetCell(s).replace("\"", "\"\"")}\""
 
     private fun xmlRow(vararg cells: String, wrap: Boolean = false): String {
         val styleAttr = if (wrap) """ ss:StyleID="Wrap"""" else ""
         val body = cells.joinToString("") { cell ->
-            val esc = cell
+            val safe = sanitizeSpreadsheetCell(cell)
+            val esc = safe
                 .replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")

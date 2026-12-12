@@ -134,4 +134,43 @@ class TransactionParserTest {
         assertNotNull(sms)
         assertEquals(497000L, sms!!.amountPaise)
     }
+
+    @Test
+    fun parsesDebitCardPosAndOnlineSms() {
+        val dcSms = "Thank you for using your Debit Card no. XX5678 for Rs. 1,299.00 at Amazon on 12-12-26."
+        val parsed = TransactionParser.parseSms("VM-SBIINB", dcSms, 1700000000000L)
+        assertNotNull(parsed)
+        assertEquals(TransactionType.EXPENSE, parsed!!.type)
+        assertEquals(129900L, parsed.amountPaise)
+        assertEquals("5678", parsed.accountLast4)
+        assertEquals("Amazon", parsed.merchantName)
+    }
+
+    @Test
+    fun parsesLoanEmiPromoFooterDrCrAndRcsNotifications() {
+        val emiWithPromo = "Rs. 15,000.00 debited from A/c XX4821 towards Home Loan EMI. Avail cashback offer!"
+        val parsedEmi = TransactionParser.parseSms("AX-HDFCBK", emiWithPromo, 1700000000000L)
+        assertNotNull(parsedEmi)
+        assertEquals(TransactionType.EXPENSE, parsedEmi!!.type)
+        assertEquals(1500000L, parsedEmi.amountPaise)
+
+        val promoLoan = "Pre-approved personal loan up to Rs. 5,00,000! Apply now."
+        assertNull(TransactionParser.parseSms("AX-HDFCBK", promoLoan, 1700000000000L))
+
+        val drSms = "Rs. 500.00 DR from A/c XX1234 at FreshMart."
+        val parsedDr = TransactionParser.parseSms("VM-CANBNK", drSms, 1700000000000L)
+        assertNotNull(parsedDr)
+        assertEquals(TransactionType.EXPENSE, parsedDr!!.type)
+        assertEquals(50000L, parsedDr.amountPaise)
+
+        val rcsNotif = TransactionParser.parseNotification(
+            packageName = "com.google.android.apps.messaging",
+            title = "HDFC Bank",
+            text = "A/c XX4821 credited with Rs. 2,500.00",
+            timestamp = 1700000000000L
+        )
+        assertNotNull(rcsNotif)
+        assertEquals(TransactionType.INCOME, rcsNotif!!.type)
+        assertEquals(250000L, rcsNotif.amountPaise)
+    }
 }

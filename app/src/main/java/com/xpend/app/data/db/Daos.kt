@@ -76,6 +76,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE isDeleted = 1 ORDER BY deletedAt DESC")
     fun observeTrash(): Flow<List<TransactionEntity>>
 
+    @Query("SELECT * FROM transactions WHERE isDeleted = 0 AND isStarred = 1 ORDER BY timestamp DESC")
+    fun observeStarred(): Flow<List<TransactionEntity>>
+
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getById(id: Long): TransactionEntity?
 
@@ -166,11 +169,14 @@ interface PersonDao {
 
 @Dao
 interface SplitRecordDao {
-    @Query("SELECT * FROM split_records ORDER BY timestamp DESC")
+    @Query("SELECT * FROM split_records WHERE isDeleted = 0 ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<SplitRecordEntity>>
 
-    @Query("SELECT * FROM split_records WHERE personId = :personId ORDER BY timestamp DESC")
+    @Query("SELECT * FROM split_records WHERE isDeleted = 0 AND personId = :personId ORDER BY timestamp DESC")
     fun observeForPerson(personId: Long): Flow<List<SplitRecordEntity>>
+
+    @Query("SELECT * FROM split_records WHERE isDeleted = 1 ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<SplitRecordEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: SplitRecordEntity): Long
@@ -180,6 +186,9 @@ interface SplitRecordDao {
 
     @Delete
     suspend fun delete(record: SplitRecordEntity)
+
+    @Query("DELETE FROM split_records WHERE isDeleted = 1 AND deletedAt IS NOT NULL AND deletedAt < :cutoffMillis")
+    suspend fun purgeExpiredTrash(cutoffMillis: Long)
 
     @Query("DELETE FROM split_records WHERE personId = :personId")
     suspend fun deleteForPerson(personId: Long)

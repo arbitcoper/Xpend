@@ -120,7 +120,7 @@ object BackupManager {
         val driveIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/octet-stream"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Xpend Backup (${file.name}) -> Save to Xpend_bak")
+            putExtra(Intent.EXTRA_SUBJECT, "Xpend Backup (${file.name})")
             setPackage("com.google.android.apps.docs")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -134,7 +134,7 @@ object BackupManager {
                     putExtra(Intent.EXTRA_STREAM, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 },
-                "Upload ${file.name} to Google Drive (Xpend_bak)"
+                "Save ${file.name} to Google Drive"
             )
         }
         context.startActivity(launchIntent)
@@ -161,13 +161,29 @@ object BackupManager {
         val fileId = extractGoogleDriveFileId(driveLink)
             ?: error("Invalid Google Drive link or file ID")
         val downloadUrl = "https://drive.google.com/uc?export=download&id=$fileId"
+        val maxBytes = 25 * 1024 * 1024
         val bytes = withContext(Dispatchers.IO) {
             val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = true
                 connectTimeout = 15000
                 readTimeout = 20000
             }
-            conn.inputStream.use { it.readBytes() }
+            if (conn.responseCode !in 200..299) {
+                error("Drive download failed (HTTP ${conn.responseCode})")
+            }
+            conn.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                val out = java.io.ByteArrayOutputStream()
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    total += read
+                    if (total > maxBytes) error("Backup file exceeds 25 MB limit")
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
+            }
         }
         val preview = bytes.take(20).toByteArray().toString(Charsets.UTF_8).trimStart()
         if (preview.startsWith("<")) {

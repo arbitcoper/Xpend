@@ -58,9 +58,7 @@ fun QuickConfirmSheetContent(
     var selectedSecondaryCategoryId by remember(txId) { mutableStateOf<Long?>(null) }
     var selectedAccountId by remember(txId) { mutableStateOf<Long?>(null) }
     var selectedToAccountId by remember(txId) { mutableStateOf<Long?>(null) }
-    var description by remember(txId) { mutableStateOf("") }
     var note by remember(txId) { mutableStateOf("") }
-    var showNoteField by remember(txId) { mutableStateOf(false) }
     var showAccountPicker by remember(txId) { mutableStateOf(false) }
     var primaryDropdownOpen by remember(txId) { mutableStateOf(false) }
     var secondaryDropdownOpen by remember(txId) { mutableStateOf(false) }
@@ -75,9 +73,7 @@ fun QuickConfirmSheetContent(
             selectedSecondaryCategoryId = loaded.secondaryCategoryId
             selectedAccountId = loaded.accountId
             selectedToAccountId = loaded.toAccountId ?: accounts.firstOrNull { it.id != loaded.accountId }?.id
-            description = loaded.description
-            note = loaded.note
-            showNoteField = loaded.note.isNotBlank()
+            note = listOf(loaded.description, loaded.note).filter { it.isNotBlank() }.joinToString("\n")
         }
     }
 
@@ -322,7 +318,7 @@ fun QuickConfirmSheetContent(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "DESCRIPTION",
+                text = "NOTES / DESCRIPTION",
                 color = Color(0xFF8E8E98),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -330,10 +326,13 @@ fun QuickConfirmSheetContent(
             )
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
-                value = description,
-                onValueChange = { description = it },
-                placeholder = { Text("What was this for?", color = Color(0xFF6B6B76)) },
-                singleLine = true,
+                value = note,
+                onValueChange = { note = it },
+                placeholder = { Text("Notes...", color = Color(0xFF6B6B76)) },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                singleLine = false,
+                minLines = 2,
+                maxLines = 4,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -431,27 +430,6 @@ fun QuickConfirmSheetContent(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (showNoteField) {
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    placeholder = { Text("Add multi-line notes...", color = Color(0xFF6B6B76)) },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    singleLine = false,
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.White,
-                        unfocusedBorderColor = Color(0xFF2B2B33),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    )
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-
             if (confirmDelete) {
                 Row(
                     modifier = Modifier
@@ -484,19 +462,8 @@ fun QuickConfirmSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (showNoteField) "Hide note" else "+ Add note",
-                        color = Color(0xFFB4B4BC),
-                        fontSize = 13.sp,
-                        modifier = Modifier
-                            .clickable { showNoteField = !showNoteField }
-                            .padding(vertical = 8.dp, horizontal = 4.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(onClick = { confirmDelete = true }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Move to Trash", tint = XpendColors.Danger, modifier = Modifier.size(20.dp))
-                    }
+                IconButton(onClick = { confirmDelete = true }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Move to Trash", tint = XpendColors.Danger, modifier = Modifier.size(20.dp))
                 }
 
                 val transferInvalid = selectedType == TransactionType.TRANSFER &&
@@ -511,7 +478,7 @@ fun QuickConfirmSheetContent(
                                 secondaryCategoryId = if (selectedType == TransactionType.TRANSFER) null else selectedSecondaryCategoryId,
                                 accountId = selectedAccountId ?: currentTx.accountId,
                                 toAccountId = if (selectedType == TransactionType.TRANSFER) selectedToAccountId else null,
-                                description = description.trim(),
+                                description = "",
                                 note = note.trim(),
                                 needsReview = false
                             )

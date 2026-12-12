@@ -24,9 +24,9 @@ An Android personal finance and expense tracking app built with Kotlin and Jetpa
   - **Quick-Confirm Overlay:** Pops up a floating overlay (`QuickConfirmOverlayService`)—queuing multiple back-to-back payments—or translucent sheet (`QuickConfirmActivity`) after payments so you can review, edit, or categorize a transaction right away.
   - **Optional Background Monitor:** Foreground service (`BackgroundMonitorService`) to help keep auto-detection active on devices with aggressive battery optimization.
 - **Activity, Accounts, Rules & Trash**
-  - Track expenses, income, and transfers across multiple accounts (`AccountsScreen`) with a review badge for unconfirmed transactions (`ActivityScreen`).
-  - Assign primary and optional secondary categories, tags, and customizable merchant auto-categorization rules.
-  - Recover deleted transactions within 30 days or permanently remove them from **Trash** (`TrashScreen`).
+  - Track expenses, income, and transfers across multiple accounts (`AccountsScreen`) with a review badge for unconfirmed transactions (`ActivityScreen`) and swipeable bottom-tab navigation.
+  - Swipe right on transactions in Activity to pin them to **Starred Transactions** (`StarredScreen`), assign primary and optional secondary categories, tags, and customizable merchant auto-categorization rules.
+  - Recover deleted transactions and split records within 30 days or permanently remove them from **Trash** (`TrashScreen`).
 - **Budgets, Planning & Analytics**
   - **Money Hub:** Switch between **Accounts & Cards** (`AccountsScreen`) and **Budgets** (`BudgetsScreen`) with pace tracking from a unified Money tab.
   - **People & Splits:** Dedicated **People** tab (`PeopleAndSplitsScreen`) with search, balance filters (*All*, *You'll Get*, *You'll Give*, *Settled*), and per-person split ledgers.
@@ -36,9 +36,9 @@ An Android personal finance and expense tracking app built with Kotlin and Jetpa
   - Home screen spending summary widget (`XpendWidgetProvider`) with a shortcut to add transactions.
   - Optional daily spending summary notifications (`DailyReportWorker`).
 - **Exports, Encrypted Backups & Security**
-  - Export transactions to **CSV**, **Excel (`.xls`)** (with primary + secondary categories and wrapped multi-line notes), or **PDF** statements (`ExportManager`) and share via `FileProvider`.
+  - Export transactions to **CSV**, **Excel (`.xls`)** (with primary + secondary categories, wrapped multi-line notes, and formula-injection sanitization), or **PDF** statements (`ExportManager`) and share via `FileProvider`.
   - Create and restore local JSON backups with optional password-based AES-GCM encryption (`BackupManager`), plus optional restore from a Google Drive backup link.
-  - Optional biometric / device-credential app lock (`BiometricPrompt`).
+  - Optional biometric / device-credential app lock (`BiometricPrompt`) and cleartext network traffic disabled (`usesCleartextTraffic="false"`).
 
 ## Tech Stack
 
