@@ -1,16 +1,22 @@
 package com.xpend.app
 
+import com.xpend.app.data.db.AccountEntity
+import com.xpend.app.data.db.AccountType
 import com.xpend.app.data.db.BudgetPeriod
+import com.xpend.app.data.db.CategoryEntity
+import com.xpend.app.data.db.TransactionEntity
 import com.xpend.app.data.db.TransactionSource
 import com.xpend.app.data.db.TransactionType
 import com.xpend.app.detection.TransactionParser
 import com.xpend.app.export.BackupManager
+import com.xpend.app.export.ExportManager
 import com.xpend.app.ml.TxMlClass
 import com.xpend.app.ml.TxMlClassifier
 import com.xpend.app.ui.screens.BudgetPaceCalculator
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
+import java.util.zip.ZipFile
 
 class TransactionParserTest {
 
@@ -223,5 +229,45 @@ class TransactionParserTest {
         val selfTx = "Self transfer successful: ₹3,000 transferred to your own account XX9012"
         val selfPred = classifier.predict(selfTx)
         assertEquals(TxMlClass.TRANSFER, selfPred.predictedClass)
+    }
+
+    @Test
+    fun xlsxWorkbookIsValidZipWithNotes() {
+        val tempFile = File.createTempFile("xpend_test_", ".xlsx")
+        try {
+            val acc = AccountEntity(id = 1L, name = "HDFC", type = AccountType.SAVINGS, balancePaise = 100_000L, last4Digits = "4821")
+            val cat = CategoryEntity(id = 1L, name = "Food", iconKey = "food", colorHex = 0xFFF59E0BL)
+            val tx = TransactionEntity(
+                id = 10L,
+                type = TransactionType.EXPENSE,
+                amountPaise = 25000L,
+                merchantName = "GPay Tea Stall",
+                note = "Evening snacks & tea",
+                categoryId = 1L,
+                accountId = 1L,
+                timestamp = 1700000000000L,
+                source = TransactionSource.NOTIFICATION
+            )
+            ExportManager.writeRealXlsxWorkbook(
+                file = tempFile,
+                transactions = listOf(tx),
+                categories = mapOf(1L to cat),
+                accounts = mapOf(1L to acc),
+                periodLabel = "Test Period"
+            )
+            assertTrue(tempFile.length() > 0L)
+            ZipFile(tempFile).use { zip ->
+                assertNotNull(zip.getEntry("[Content_Types].xml"))
+                assertNotNull(zip.getEntry("xl/workbook.xml"))
+                assertNotNull(zip.getEntry("xl/styles.xml"))
+                val sheet2 = zip.getEntry("xl/worksheets/sheet2.xml")
+                assertNotNull(sheet2)
+                val xml = zip.getInputStream(sheet2).bufferedReader(Charsets.UTF_8).readText()
+                assertTrue(xml.contains("GPay Tea Stall"))
+                assertTrue(xml.contains("Evening snacks &amp; tea"))
+            }
+        } finally {
+            tempFile.delete()
+        }
     }
 }

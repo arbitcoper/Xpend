@@ -31,12 +31,12 @@ An Android personal finance and expense tracking app built with Kotlin and Jetpa
   - **Money Hub:** Switch between **Accounts & Cards** (`AccountsScreen`) and **Budgets** (`BudgetsScreen`) with pace tracking from a unified Money tab.
   - **People & Splits:** Dedicated **People** tab (`PeopleAndSplitsScreen`) with search, balance filters (*All*, *You'll Get*, *You'll Give*, *Settled*), and per-person split ledgers.
   - **Recurring & Subscriptions:** Schedule recurring transactions and track subscriptions (`RecurringAndSubsScreen`) via WorkManager (`RecurringAndSubscriptionWorker`), with advance reminders, on-day alerts, and an on-demand **Check Upcoming Alerts Now** action.
-  - **Savings Goals & Reports:** Monitor savings targets (`GoalsScreen`) and view spending breakdowns (`ReportsScreen`).
+  - **Savings Goals & Reports:** Monitor savings targets (`GoalsScreen`) and view spending breakdowns (`ReportsScreen`) with preset and custom date ranges.
 - **Home Screen Widget & Daily Summaries**
   - Home screen spending summary widget (`XpendWidgetProvider`) with a shortcut to add transactions.
   - Optional daily spending summary notifications (`DailyReportWorker`).
 - **Exports, Encrypted Backups & Security**
-  - Export transactions to **CSV**, **Excel (`.xls`)** (with primary + secondary categories, wrapped multi-line notes, and formula-injection sanitization), or **PDF** statements (`ExportManager`) and share via `FileProvider`.
+  - Export transactions to **CSV**, **Excel (`.xlsx`)** (with primary + secondary categories, wrapped multi-line notes, and formula-injection sanitization) for preset or custom date ranges, or **PDF** statements (`ExportManager`) and share via `FileProvider`.
   - Create and restore local JSON backups with optional password-based AES-GCM encryption (`BackupManager`), plus optional restore from a Google Drive backup link.
   - Optional biometric / device-credential app lock (`BiometricPrompt`) and cleartext network traffic disabled (`usesCleartextTraffic="false"`).
 

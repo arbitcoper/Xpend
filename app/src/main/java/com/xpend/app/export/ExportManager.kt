@@ -14,6 +14,8 @@ import com.xpend.app.data.db.TransactionType
 import com.xpend.app.util.FormatUtils
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 enum class ExportFormat { CSV, EXCEL, PDF }
 
@@ -31,13 +33,13 @@ object ExportManager {
         val safeLabel = periodLabel.lowercase().replace(Regex("[^a-z0-9]+"), "_")
         val file = when (format) {
             ExportFormat.CSV -> writeCsv(File(dir, "xpend_$safeLabel.csv"), transactions, categories, accounts)
-            ExportFormat.EXCEL -> writeExcelWorkbook(File(dir, "xpend_$safeLabel.xls"), transactions, categories, accounts, periodLabel)
+            ExportFormat.EXCEL -> writeRealXlsxWorkbook(File(dir, "xpend_$safeLabel.xlsx"), transactions, categories, accounts, periodLabel)
             ExportFormat.PDF -> writePdfStatement(File(dir, "xpend_$safeLabel.pdf"), transactions, categories, accounts, periodLabel)
         }
 
         val mime = when (format) {
             ExportFormat.CSV -> "text/csv"
-            ExportFormat.EXCEL -> "application/vnd.ms-excel"
+            ExportFormat.EXCEL -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             ExportFormat.PDF -> "application/pdf"
         }
 
@@ -81,8 +83,8 @@ object ExportManager {
         return file
     }
 
-    // SpreadsheetML 2003 XML workbook (.xls) with Summary + Transactions sheets — opens natively in Excel & Google Sheets
-    private fun writeExcelWorkbook(
+    // Generates a genuine OOXML .xlsx ZIP archive (opens cleanly in Excel, Google Sheets, WPS, LibreOffice)
+    fun writeRealXlsxWorkbook(
         file: File,
         transactions: List<TransactionEntity>,
         categories: Map<Long, CategoryEntity>,
@@ -92,44 +94,140 @@ object ExportManager {
         val totalSpent = transactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amountPaise }
         val totalIncome = transactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amountPaise }
 
-        file.bufferedWriter().use { out ->
-            out.appendLine("""<?xml version="1.0"?>""")
-            out.appendLine("""<?mso-application progid="Excel.Sheet"?>""")
-            out.appendLine("""<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">""")
-            out.appendLine("""<Styles><Style ss:ID="Wrap"><Alignment ss:Vertical="Top" ss:WrapText="1"/></Style></Styles>""")
-            out.appendLine("""<Worksheet ss:Name="Summary"><Table>""")
-            out.appendLine(xmlRow("Xpend Statement", periodLabel))
-            out.appendLine(xmlRow("Total Spent", FormatUtils.formatCurrency(totalSpent)))
-            out.appendLine(xmlRow("Total Income", FormatUtils.formatCurrency(totalIncome)))
-            out.appendLine(xmlRow("Transactions", transactions.size.toString()))
-            out.appendLine("""</Table></Worksheet>""")
+        val summaryRows = listOf(
+            listOf("Xpend Statement", periodLabel),
+            listOf("Total Spent", FormatUtils.formatCurrency(totalSpent)),
+            listOf("Total Income", FormatUtils.formatCurrency(totalIncome)),
+            listOf("Transactions", transactions.size.toString())
+        )
 
-            out.appendLine("""<Worksheet ss:Name="Transactions"><Table>""")
-            out.appendLine("""<Column ss:Width="75"/><Column ss:Width="65"/><Column ss:Width="70"/><Column ss:Width="130"/><Column ss:Width="115"/><Column ss:Width="105"/><Column ss:Width="80"/><Column ss:Width="130"/><Column ss:Width="220"/>""")
-            out.appendLine(xmlRow("Date", "Time", "Type", "Merchant", "Category", "Account", "Amount", "Description", "Note"))
-            for (tx in transactions) {
-                val primaryCat = tx.categoryId?.let { categories[it]?.name } ?: if (tx.type == TransactionType.TRANSFER) "Self Transfer" else "Uncategorized"
-                val secCat = tx.secondaryCategoryId?.let { categories[it]?.name }
-                val cat = if (secCat != null) "$primaryCat + $secCat" else primaryCat
-                val acc = accounts[tx.accountId]?.name ?: "Account"
-                out.appendLine(
-                    xmlRow(
-                        FormatUtils.formatDate(tx.timestamp),
-                        FormatUtils.formatTime(tx.timestamp),
-                        tx.type.name,
-                        tx.merchantName,
-                        cat,
-                        acc,
-                        String.format("%.2f", tx.amountPaise / 100.0),
-                        tx.description,
-                        tx.note,
-                        wrap = true
-                    )
+        val txRows = mutableListOf(
+            listOf("Date", "Time", "Type", "Merchant / Payee", "Category", "Account", "Amount (INR)", "Note", "Source")
+        )
+        for (tx in transactions) {
+            val primaryCat = tx.categoryId?.let { categories[it]?.name }
+                ?: if (tx.type == TransactionType.TRANSFER) "Self Transfer" else "Uncategorized"
+            val secCat = tx.secondaryCategoryId?.let { categories[it]?.name }
+            val cat = if (secCat != null) "$primaryCat + $secCat" else primaryCat
+            val acc = accounts[tx.accountId]?.name ?: "Account"
+            val mergedNote = listOf(tx.description, tx.note).filter { it.isNotBlank() }.joinToString("\n")
+            txRows.add(
+                listOf(
+                    FormatUtils.formatDate(tx.timestamp),
+                    FormatUtils.formatTime(tx.timestamp),
+                    tx.type.name,
+                    tx.merchantName,
+                    cat,
+                    acc,
+                    String.format("%.2f", tx.amountPaise / 100.0),
+                    mergedNote,
+                    tx.source.name
                 )
+            )
+        }
+
+        ZipOutputStream(FileOutputStream(file)).use { zip ->
+            fun putEntry(name: String, content: String) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
             }
-            out.appendLine("""</Table></Worksheet></Workbook>""")
+
+            putEntry(
+                "[Content_Types].xml",
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>"""
+            )
+
+            putEntry(
+                "_rels/.rels",
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>"""
+            )
+
+            putEntry(
+                "xl/workbook.xml",
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="Summary" sheetId="1" r:id="rId1"/>
+    <sheet name="Transactions" sheetId="2" r:id="rId2"/>
+  </sheets>
+</workbook>"""
+            )
+
+            putEntry(
+                "xl/_rels/workbook.xml.rels",
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>"""
+            )
+
+            putEntry(
+                "xl/styles.xml",
+                """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="2">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+  </fills>
+  <borders count="1"><border/></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="2">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
+  </cellXfs>
+</styleSheet>"""
+            )
+
+            putEntry("xl/worksheets/sheet1.xml", buildSheetXml(summaryRows, colWidths = listOf(22, 24)))
+            putEntry("xl/worksheets/sheet2.xml", buildSheetXml(txRows, colWidths = listOf(14, 11, 12, 24, 20, 18, 14, 36, 14)))
         }
         return file
+    }
+
+    private fun buildSheetXml(rows: List<List<String>>, colWidths: List<Int>): String {
+        val sb = StringBuilder()
+        sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+        sb.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>""")
+        colWidths.forEachIndexed { idx, w ->
+            sb.append("""<col min="${idx + 1}" max="${idx + 1}" width="$w" customWidth="1"/>""")
+        }
+        sb.append("</cols><sheetData>")
+        rows.forEachIndexed { rIdx, row ->
+            val rowNum = rIdx + 1
+            val style = if (rIdx == 0) "1" else "0"
+            sb.append("""<row r="$rowNum">""")
+            row.forEachIndexed { cIdx, cell ->
+                val colRef = ('A' + cIdx).toString() + rowNum
+                val safe = sanitizeSpreadsheetCell(cell)
+                val esc = safe
+                    .replace("&", "&amp;")
+                    .replace("<", "&lt;")
+                    .replace(">", "&gt;")
+                    .replace("\"", "&quot;")
+                sb.append("""<c r="$colRef" t="inlineStr" s="$style"><is><t xml:space="preserve">$esc</t></is></c>""")
+            }
+            sb.append("</row>")
+        }
+        sb.append("</sheetData></worksheet>")
+        return sb.toString()
     }
 
     private fun writePdfStatement(
@@ -151,18 +249,18 @@ object ExportManager {
         val altRowBgPaint = Paint().apply { color = Color.rgb(250, 250, 252); style = Paint.Style.FILL }
         val colHeaderPaint = Paint().apply { color = Color.rgb(17, 24, 39); textSize = 8.5f; isFakeBoldText = true }
         val rowPaint = Paint().apply { color = Color.rgb(31, 41, 55); textSize = 8.5f }
+        val notePaint = Paint().apply { color = Color.rgb(107, 114, 128); textSize = 7.5f }
         val creditPaint = Paint().apply { color = Color.rgb(22, 163, 74); textSize = 8.5f; isFakeBoldText = true }
         val debitPaint = Paint().apply { color = Color.rgb(190, 42, 58); textSize = 8.5f; isFakeBoldText = true }
         val gridPaint = Paint().apply { color = Color.rgb(214, 218, 224); strokeWidth = 0.8f; style = Paint.Style.STROKE }
 
-        // Column X positions: Date | Merchant | Category | Account | Amount | Balance
         val colX = floatArrayOf(
-            margin,         // 0: Date (50)
-            margin + 50f,   // 1: Merchant (132)
-            margin + 182f,  // 2: Category (92)
-            margin + 274f,  // 3: Account (90)
-            margin + 364f,  // 4: Amount (86)
-            margin + 450f,  // 5: Balance (89)
+            margin,
+            margin + 50f,
+            margin + 182f,
+            margin + 274f,
+            margin + 364f,
+            margin + 450f,
             margin + tableWidth
         )
 
@@ -170,7 +268,6 @@ object ExportManager {
         val totalIncome = transactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amountPaise }
         val totalTransfers = transactions.filter { it.type == TransactionType.TRANSFER }.sumOf { it.amountPaise }
 
-        // Track running account balances walking backwards from current account balances
         val sortedDesc = transactions.sortedByDescending { it.timestamp }
         val runningBalances = accounts.mapValues { it.value.balancePaise }.toMutableMap()
 
@@ -207,8 +304,8 @@ object ExportManager {
 
         drawHeader()
 
-        fun ensureSpace() {
-            if (y > pageHeight - 40f) {
+        fun ensureSpace(neededHeight: Float) {
+            if (y + neededHeight > pageHeight - 32f) {
                 doc.finishPage(page)
                 pageNum++
                 page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
@@ -226,10 +323,13 @@ object ExportManager {
             account: String,
             amount: String,
             amountPaint: Paint,
-            balance: String
+            balance: String,
+            noteText: String = ""
         ) {
-            ensureSpace()
-            val rowH = 19f
+            val cleanNote = noteText.replace("\n", " · ").trim()
+            val hasNote = cleanNote.isNotBlank()
+            val rowH = if (hasNote) 30f else 19f
+            ensureSpace(rowH)
             val top = y
             val bottom = y + rowH
             if (rowIdx % 2 == 1) {
@@ -246,6 +346,9 @@ object ExportManager {
             canvas.drawText(account.take(14), colX[3] + 4f, ty, rowPaint)
             canvas.drawText(amount, colX[4] + 4f, ty, amountPaint)
             canvas.drawText(balance, colX[5] + 4f, ty, rowPaint)
+            if (hasNote) {
+                canvas.drawText("Note: ${cleanNote.take(84)}", colX[1] + 4f, top + 24.5f, notePaint)
+            }
             y = bottom
             rowIdx++
         }
@@ -253,6 +356,7 @@ object ExportManager {
         for (tx in sortedDesc) {
             val dateStr = FormatUtils.formatShortDate(tx.timestamp)
             val fromAcc = accounts[tx.accountId]?.name ?: "Account"
+            val mergedNote = listOf(tx.description, tx.note).filter { it.isNotBlank() }.joinToString(" · ")
 
             if (tx.type == TransactionType.TRANSFER) {
                 val toId = tx.toAccountId
@@ -267,7 +371,6 @@ object ExportManager {
                     runningBalances[tx.accountId] = outBal + tx.amountPaise
                 }
 
-                // Debit row (Out)
                 drawGridRow(
                     date = dateStr,
                     merchant = "${tx.merchantName.take(15)} (Out)",
@@ -275,9 +378,9 @@ object ExportManager {
                     account = fromAcc,
                     amount = "-${FormatUtils.formatCurrency(tx.amountPaise)}",
                     amountPaint = debitPaint,
-                    balance = outBal?.let { FormatUtils.formatCurrency(it) } ?: "—"
+                    balance = outBal?.let { FormatUtils.formatCurrency(it) } ?: "—",
+                    noteText = mergedNote
                 )
-                // Credit row (In)
                 drawGridRow(
                     date = dateStr,
                     merchant = "${tx.merchantName.take(15)} (In)",
@@ -301,7 +404,8 @@ object ExportManager {
                     account = fromAcc,
                     amount = "${if (isIncome) "+" else "-"}${FormatUtils.formatCurrency(tx.amountPaise)}",
                     amountPaint = if (isIncome) creditPaint else debitPaint,
-                    balance = curBal?.let { FormatUtils.formatCurrency(it) } ?: "—"
+                    balance = curBal?.let { FormatUtils.formatCurrency(it) } ?: "—",
+                    noteText = mergedNote
                 )
             }
         }
@@ -322,19 +426,4 @@ object ExportManager {
     }
 
     private fun csvEsc(s: String): String = "\"${sanitizeSpreadsheetCell(s).replace("\"", "\"\"")}\""
-
-    private fun xmlRow(vararg cells: String, wrap: Boolean = false): String {
-        val styleAttr = if (wrap) """ ss:StyleID="Wrap"""" else ""
-        val body = cells.joinToString("") { cell ->
-            val safe = sanitizeSpreadsheetCell(cell)
-            val esc = safe
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\r\n", "&#10;")
-                .replace("\n", "&#10;")
-            """<Cell$styleAttr><Data ss:Type="String">$esc</Data></Cell>"""
-        }
-        return "<Row>$body</Row>"
-    }
 }

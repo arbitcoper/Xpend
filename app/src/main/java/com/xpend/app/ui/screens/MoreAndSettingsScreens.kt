@@ -32,8 +32,10 @@ import com.xpend.app.export.ExportFormat
 import com.xpend.app.export.ExportManager
 import com.xpend.app.export.RestoreMode
 import com.xpend.app.ui.XpendViewModel
+import com.xpend.app.ui.components.CustomDateRangeRow
 import com.xpend.app.ui.components.XpendCard
 import com.xpend.app.ui.components.XpendPill
+import com.xpend.app.ui.components.localDayBoundaryMillis
 import com.xpend.app.ui.theme.XpendColors
 import com.xpend.app.util.FormatUtils
 import kotlinx.coroutines.launch
@@ -100,28 +102,15 @@ fun ExportScreen(vm: XpendViewModel, onBack: () -> Unit) {
     val categories by vm.categories.collectAsState()
     val accounts by vm.accounts.collectAsState()
 
+    val now = remember { System.currentTimeMillis() }
     var format by remember { mutableStateOf(ExportFormat.CSV) }
     var period by remember { mutableStateOf(ReportPeriod.THIS_MONTH) }
+    var customStartMillis by remember { mutableStateOf(FormatUtils.startOfMonthMillis(now)) }
+    var customEndMillis by remember { mutableStateOf(localDayBoundaryMillis(now, endOfDay = true)) }
     var includeTransfers by remember { mutableStateOf(true) }
 
-    val now = remember { System.currentTimeMillis() }
-    val filtered = remember(transactions, period, includeTransfers) {
-        val (start, end) = when (period) {
-            ReportPeriod.THIS_MONTH -> FormatUtils.startOfMonthMillis(now) to now
-            ReportPeriod.LAST_30_DAYS -> (now - 30L * 24 * 60 * 60 * 1000) to now
-            ReportPeriod.LAST_MONTH -> {
-                val endPrev = FormatUtils.startOfMonthMillis(now) - 1
-                val cal = java.util.Calendar.getInstance().apply {
-                    timeInMillis = endPrev
-                    set(java.util.Calendar.DAY_OF_MONTH, 1)
-                    set(java.util.Calendar.HOUR_OF_DAY, 0)
-                    set(java.util.Calendar.MINUTE, 0)
-                    set(java.util.Calendar.SECOND, 0)
-                }
-                cal.timeInMillis to endPrev
-            }
-            ReportPeriod.ALL_TIME -> 0L to now
-        }
+    val filtered = remember(transactions, period, includeTransfers, customStartMillis, customEndMillis) {
+        val (start, end) = resolveReportPeriodRange(period, now, customStartMillis, customEndMillis)
         transactions.filter {
             it.timestamp in start..end && (includeTransfers || it.type != TransactionType.TRANSFER)
         }
@@ -163,6 +152,17 @@ fun ExportScreen(vm: XpendViewModel, onBack: () -> Unit) {
                         FilterChip(selected = period == p, onClick = { period = p }, label = { Text(p.label) })
                     }
                 }
+                if (period == ReportPeriod.CUSTOM) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    CustomDateRangeRow(
+                        startMillis = customStartMillis,
+                        endMillis = customEndMillis,
+                        onRangeChange = { s, e ->
+                            customStartMillis = s
+                            customEndMillis = e
+                        }
+                    )
+                }
             }
 
             XpendCard {
@@ -180,7 +180,7 @@ fun ExportScreen(vm: XpendViewModel, onBack: () -> Unit) {
                         transactions = filtered,
                         categories = categories.associateBy { it.id },
                         accounts = accounts.associateBy { it.id },
-                        periodLabel = period.label
+                        periodLabel = formatReportPeriodLabel(period, customStartMillis, customEndMillis)
                     )
                 },
                 modifier = Modifier.fillMaxWidth().height(50.dp),

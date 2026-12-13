@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +57,7 @@ fun QuickConfirmSheetContent(
     var selectedSecondaryCategoryId by remember(txId) { mutableStateOf<Long?>(null) }
     var selectedAccountId by remember(txId) { mutableStateOf<Long?>(null) }
     var selectedToAccountId by remember(txId) { mutableStateOf<Long?>(null) }
+    var merchantName by remember(txId) { mutableStateOf("") }
     var note by remember(txId) { mutableStateOf("") }
     var showAccountPicker by remember(txId) { mutableStateOf(false) }
     var primaryDropdownOpen by remember(txId) { mutableStateOf(false) }
@@ -73,6 +73,7 @@ fun QuickConfirmSheetContent(
             selectedSecondaryCategoryId = loaded.secondaryCategoryId
             selectedAccountId = loaded.accountId
             selectedToAccountId = loaded.toAccountId ?: accounts.firstOrNull { it.id != loaded.accountId }?.id
+            merchantName = loaded.merchantName
             note = listOf(loaded.description, loaded.note).filter { it.isNotBlank() }.joinToString("\n")
         }
     }
@@ -90,11 +91,7 @@ fun QuickConfirmSheetContent(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .imePadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { /* consume clicks inside sheet */ },
+            .imePadding(),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         color = Color(0xFF141418),
         tonalElevation = 8.dp
@@ -135,12 +132,25 @@ fun QuickConfirmSheetContent(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = currentTx.merchantName,
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    OutlinedTextField(
+                        value = merchantName,
+                        onValueChange = { merchantName = it },
+                        label = { Text("Payee / Merchant", fontSize = 11.sp) },
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.White,
+                            unfocusedBorderColor = Color(0xFF2B2B33),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedLabelColor = Color(0xFFD4D4DC),
+                            unfocusedLabelColor = Color(0xFF8E8E98),
+                            focusedContainerColor = Color(0xFF1B1B20),
+                            unfocusedContainerColor = Color(0xFF1B1B20)
+                        )
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -473,6 +483,7 @@ fun QuickConfirmSheetContent(
                     onClick = {
                         scope.launch {
                             val updated = currentTx.copy(
+                                merchantName = merchantName.trim().ifBlank { currentTx.merchantName },
                                 type = selectedType,
                                 categoryId = if (selectedType == TransactionType.TRANSFER) null else selectedCategoryId,
                                 secondaryCategoryId = if (selectedType == TransactionType.TRANSFER) null else selectedSecondaryCategoryId,

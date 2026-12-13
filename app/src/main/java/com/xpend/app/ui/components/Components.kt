@@ -476,3 +476,122 @@ fun AutoShrinkText(
         }
     )
 }
+
+fun localDayBoundaryMillis(millis: Long, endOfDay: Boolean): Long =
+    Calendar.getInstance().apply {
+        timeInMillis = millis
+        if (endOfDay) {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        } else {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }.timeInMillis
+
+private fun utcPickerMillisToLocalDay(pickedUtcMillis: Long, endOfDay: Boolean): Long {
+    val utcCal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        timeInMillis = pickedUtcMillis
+    }
+    return Calendar.getInstance().apply {
+        set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+        set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+        set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+        if (endOfDay) {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        } else {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }.timeInMillis
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CustomDateRangeRow(
+    startMillis: Long,
+    endMillis: Long,
+    onRangeChange: (Long, Long) -> Unit
+) {
+    var pickingStart by remember { mutableStateOf(false) }
+    var pickingEnd by remember { mutableStateOf(false) }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                .clickable { pickingStart = true }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text("FROM", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text("📅 ${FormatUtils.formatDate(startMillis)}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                .clickable { pickingEnd = true }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text("TO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text("📅 ${FormatUtils.formatDate(endMillis)}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+
+    if (pickingStart || pickingEnd) {
+        val isStart = pickingStart
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = if (isStart) startMillis else endMillis
+        )
+        DatePickerDialog(
+            onDismissRequest = {
+                pickingStart = false
+                pickingEnd = false
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val pickedUtc = state.selectedDateMillis
+                        if (pickedUtc != null) {
+                            if (isStart) {
+                                val newStart = utcPickerMillisToLocalDay(pickedUtc, endOfDay = false)
+                                val newEnd = if (newStart > endMillis) localDayBoundaryMillis(newStart, endOfDay = true) else endMillis
+                                onRangeChange(newStart, newEnd)
+                            } else {
+                                val newEnd = utcPickerMillisToLocalDay(pickedUtc, endOfDay = true)
+                                val newStart = if (newEnd < startMillis) localDayBoundaryMillis(newEnd, endOfDay = false) else startMillis
+                                onRangeChange(newStart, newEnd)
+                            }
+                        }
+                        pickingStart = false
+                        pickingEnd = false
+                    }
+                ) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pickingStart = false
+                    pickingEnd = false
+                }) { Text("Cancel") }
+            }
+        ) {
+            DatePicker(state = state)
+        }
+    }
+}

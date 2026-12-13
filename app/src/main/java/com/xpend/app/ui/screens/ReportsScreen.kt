@@ -28,7 +28,41 @@ enum class ReportPeriod(val label: String) {
     THIS_MONTH("This month"),
     LAST_30_DAYS("Last 30 days"),
     LAST_MONTH("Last month"),
-    ALL_TIME("All time")
+    ALL_TIME("All time"),
+    CUSTOM("Custom")
+}
+
+fun resolveReportPeriodRange(
+    period: ReportPeriod,
+    now: Long,
+    customStartMillis: Long,
+    customEndMillis: Long
+): Pair<Long, Long> = when (period) {
+    ReportPeriod.THIS_MONTH -> FormatUtils.startOfMonthMillis(now) to now
+    ReportPeriod.LAST_30_DAYS -> (now - 30L * 24 * 60 * 60 * 1000) to now
+    ReportPeriod.LAST_MONTH -> {
+        val endPrev = FormatUtils.startOfMonthMillis(now) - 1
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = endPrev
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+        }
+        cal.timeInMillis to endPrev
+    }
+    ReportPeriod.ALL_TIME -> 0L to now
+    ReportPeriod.CUSTOM -> minOf(customStartMillis, customEndMillis) to maxOf(customStartMillis, customEndMillis)
+}
+
+fun formatReportPeriodLabel(
+    period: ReportPeriod,
+    customStartMillis: Long,
+    customEndMillis: Long
+): String = if (period == ReportPeriod.CUSTOM) {
+    "${FormatUtils.formatDate(minOf(customStartMillis, customEndMillis))} to ${FormatUtils.formatDate(maxOf(customStartMillis, customEndMillis))}"
+} else {
+    period.label
 }
 
 @Composable
@@ -37,26 +71,13 @@ fun ReportsScreen(vm: XpendViewModel) {
     val categories by vm.categories.collectAsState()
     val categoryMap = remember(categories) { categories.associateBy { it.id } }
 
-    var selectedPeriod by remember { mutableStateOf(ReportPeriod.THIS_MONTH) }
     val now = remember { System.currentTimeMillis() }
+    var selectedPeriod by remember { mutableStateOf(ReportPeriod.THIS_MONTH) }
+    var customStartMillis by remember { mutableStateOf(FormatUtils.startOfMonthMillis(now)) }
+    var customEndMillis by remember { mutableStateOf(localDayBoundaryMillis(now, endOfDay = true)) }
 
-    val (startMillis, endMillis) = remember(selectedPeriod, now) {
-        when (selectedPeriod) {
-            ReportPeriod.THIS_MONTH -> FormatUtils.startOfMonthMillis(now) to now
-            ReportPeriod.LAST_30_DAYS -> (now - 30L * 24 * 60 * 60 * 1000) to now
-            ReportPeriod.LAST_MONTH -> {
-                val endPrev = FormatUtils.startOfMonthMillis(now) - 1
-                val cal = Calendar.getInstance().apply {
-                    timeInMillis = endPrev
-                    set(Calendar.DAY_OF_MONTH, 1)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                }
-                cal.timeInMillis to endPrev
-            }
-            ReportPeriod.ALL_TIME -> 0L to now
-        }
+    val (startMillis, endMillis) = remember(selectedPeriod, now, customStartMillis, customEndMillis) {
+        resolveReportPeriodRange(selectedPeriod, now, customStartMillis, customEndMillis)
     }
 
     val periodTx = remember(transactions, startMillis, endMillis) {
@@ -145,6 +166,17 @@ fun ReportsScreen(vm: XpendViewModel) {
                         label = { Text(period.label) }
                     )
                 }
+            }
+            if (selectedPeriod == ReportPeriod.CUSTOM) {
+                Spacer(modifier = Modifier.height(10.dp))
+                CustomDateRangeRow(
+                    startMillis = customStartMillis,
+                    endMillis = customEndMillis,
+                    onRangeChange = { s, e ->
+                        customStartMillis = s
+                        customEndMillis = e
+                    }
+                )
             }
         }
 
