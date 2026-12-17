@@ -12,6 +12,7 @@ import com.xpend.app.export.BackupManager
 import com.xpend.app.export.ExportManager
 import com.xpend.app.ml.TxMlClass
 import com.xpend.app.ml.TxMlClassifier
+import com.xpend.app.ml.TxMlPrediction
 import com.xpend.app.ui.screens.BudgetPaceCalculator
 import org.junit.Assert.*
 import org.junit.Test
@@ -269,5 +270,56 @@ class TransactionParserTest {
         } finally {
             tempFile.delete()
         }
+    }
+
+    @Test
+    fun upiCreditNotFlippedByMl() {
+        val biasedExpenseMl = TxMlPrediction(
+            predictedClass = TxMlClass.EXPENSE,
+            confidence = 0.88f,
+            ignoreProb = 0.02f,
+            expenseProb = 0.88f,
+            incomeProb = 0.08f,
+            transferProb = 0.02f,
+            normalizedTokens = emptyList()
+        )
+        val notif = TransactionParser.parseNotification(
+            packageName = "com.google.android.apps.nbu.paisa.user",
+            title = "Money received",
+            text = "Rahul paid you ₹500 via UPI",
+            timestamp = 1700000000000L,
+            mlPrediction = biasedExpenseMl
+        )
+        assertNotNull(notif)
+        assertEquals(TransactionType.INCOME, notif!!.type)
+
+        val sms = TransactionParser.parseSms(
+            sender = "AX-HDFCBK",
+            body = "A/c XX4821 credited by Rs. 500.00 via UPI. Avl Bal Rs. 9,500.00.",
+            timestamp = 1700000001000L,
+            mlPrediction = biasedExpenseMl
+        )
+        assertNotNull(sms)
+        assertEquals(TransactionType.INCOME, sms!!.type)
+    }
+
+    @Test
+    fun extractsDistinctBalanceAndRefForSameAmountSms() {
+        val sms1 = TransactionParser.parseSms(
+            sender = "AX-HDFCBK",
+            body = "Rs. 200.00 debited from A/c XX4821 to Chai Point via UPI. Ref 111222333. Avl Bal Rs. 5,000.00",
+            timestamp = 1700000000000L
+        )
+        val sms2 = TransactionParser.parseSms(
+            sender = "AX-HDFCBK",
+            body = "Rs. 200.00 debited from A/c XX4821 to Chai Point via UPI. Ref 111222444. Avl Bal Rs. 4,800.00",
+            timestamp = 1700000030000L
+        )
+        assertNotNull(sms1)
+        assertNotNull(sms2)
+        assertEquals(500000L, sms1!!.balancePaise)
+        assertEquals(480000L, sms2!!.balancePaise)
+        assertNotEquals(sms1.balancePaise, sms2.balancePaise)
+        assertNotEquals(sms1.refId, sms2.refId)
     }
 }

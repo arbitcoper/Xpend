@@ -416,6 +416,7 @@ fun SettingsScreen(vm: XpendViewModel, onBack: () -> Unit, onOpenOnboarding: () 
             item {
                 val app = context.applicationContext as? com.xpend.app.XpendApplication
                 var adaptCount by remember { mutableIntStateOf(app?.mlPersonalizer?.getFeedbackCount() ?: 0) }
+                var showResetMlConfirm by remember { mutableStateOf(false) }
                 XpendCard {
                     Text("🧠 ON-DEVICE ML ENGINE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = XpendColors.AccentViolet)
                     Spacer(modifier = Modifier.height(6.dp))
@@ -426,11 +427,29 @@ fun SettingsScreen(vm: XpendViewModel, onBack: () -> Unit, onOpenOnboarding: () 
                     )
                     if (adaptCount > 0) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        TextButton(onClick = {
-                            app?.mlPersonalizer?.reset()
-                            adaptCount = 0
-                        }) { Text("Reset Local Adaptations") }
+                        TextButton(onClick = { showResetMlConfirm = true }) {
+                            Text("Reset Local Adaptations")
+                        }
                     }
+                }
+                if (showResetMlConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { showResetMlConfirm = false },
+                        title = { Text("Reset Local Adaptations?") },
+                        text = {
+                            Text("This will clear $adaptCount learned adjustment(s) from your Confirm/Trash actions and restore the default offline model weights.")
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                app?.mlPersonalizer?.reset()
+                                adaptCount = 0
+                                showResetMlConfirm = false
+                            }) { Text("Reset", color = XpendColors.Danger, fontWeight = FontWeight.Bold) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showResetMlConfirm = false }) { Text("Cancel") }
+                        }
+                    )
                 }
             }
             item {

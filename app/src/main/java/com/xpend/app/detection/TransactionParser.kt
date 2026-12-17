@@ -12,6 +12,8 @@ data class ParsedTransaction(
     val merchantName: String,
     val accountLast4: String,
     val toAccountLast4: String = "",
+    val balancePaise: Long? = null,
+    val refId: String = "",
     val timestamp: Long,
     val source: TransactionSource,
     val sourcePackage: String,
@@ -80,6 +82,16 @@ object TransactionParser {
         RegexOption.IGNORE_CASE
     )
 
+    private val BALANCE_REGEX = Regex(
+        """(?:avl\.?\s*bal(?:ance)?|a/c\s*bal(?:ance)?|available\s*bal(?:ance)?|closing\s*bal(?:ance)?|clr\s*bal(?:ance)?|bal(?:ance)?)\s*(?:is|:)?\s*(?:rs\.?|inr|₹)?\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val REF_REGEX = Regex(
+        """(?:utr|ref(?:\s*no\.?)?|rrn|txn\s*id)[:\s#/-]*([A-Za-z0-9]{6,22})\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     val KNOWN_PAYMENT_PACKAGES = setOf(
         "com.google.android.apps.nbu.paisa.user", // Google Pay
         "com.phonepe.app",                        // PhonePe
@@ -141,6 +153,8 @@ object TransactionParser {
             merchantName = merchant,
             accountLast4 = last4,
             toAccountLast4 = toLast4,
+            balancePaise = extractBalancePaise(body),
+            refId = extractRefId(body),
             timestamp = timestamp,
             source = TransactionSource.SMS,
             sourcePackage = sender,
@@ -198,6 +212,8 @@ object TransactionParser {
             merchantName = merchant,
             accountLast4 = last4,
             toAccountLast4 = toLast4,
+            balancePaise = extractBalancePaise(combined),
+            refId = extractRefId(combined),
             timestamp = timestamp,
             source = TransactionSource.NOTIFICATION,
             sourcePackage = packageName,
@@ -216,15 +232,15 @@ object TransactionParser {
     private fun resolveType(lower: String, mlPrediction: TxMlPrediction?): TransactionType? {
         val deterministic = detectType(lower)
         if (deterministic == TransactionType.TRANSFER) return TransactionType.TRANSFER
-        if (mlPrediction != null && mlPrediction.predictedClass != TxMlClass.IGNORE && mlPrediction.confidence >= 0.70f) {
-            return when (mlPrediction.predictedClass) {
-                TxMlClass.EXPENSE -> TransactionType.EXPENSE
-                TxMlClass.INCOME -> TransactionType.INCOME
-                TxMlClass.TRANSFER -> TransactionType.TRANSFER
-                TxMlClass.IGNORE -> deterministic
+        // Keep unambiguous deterministic bank/UPI credit & debit signals intact;
+        // only allow ML to upgrade a transaction to TRANSFER or resolve ambiguous text.
+        if (deterministic != null) {
+            if (mlPrediction != null && mlPrediction.predictedClass == TxMlClass.TRANSFER && mlPrediction.confidence >= 0.78f) {
+                return TransactionType.TRANSFER
             }
+            return deterministic
         }
-        return deterministic ?: if (mlPrediction != null && mlPrediction.predictedClass != TxMlClass.IGNORE && mlPrediction.confidence >= 0.55f) {
+        return if (mlPrediction != null && mlPrediction.predictedClass != TxMlClass.IGNORE && mlPrediction.confidence >= 0.55f) {
             when (mlPrediction.predictedClass) {
                 TxMlClass.EXPENSE -> TransactionType.EXPENSE
                 TxMlClass.INCOME -> TransactionType.INCOME
@@ -236,17 +252,33 @@ object TransactionParser {
 
     private fun detectType(lower: String): TransactionType? {
         if (TRANSFER_KEYWORDS.any { lower.contains(it) }) return TransactionType.TRANSFER
+        val strippedCreditPhrases = lower
+            .replace("paid you", " ")
+            .replace("sent you", " ")
         val isCredit = CREDIT_KEYWORDS.any { lower.contains(it) } || CR_ABBR_REGEX.containsMatchIn(lower)
-        val isDebit = DEBIT_KEYWORDS.any { lower.contains(it) } || DR_ABBR_REGEX.containsMatchIn(lower)
+        val isDebit = DEBIT_KEYWORDS.any { strippedCreditPhrases.contains(it) } || DR_ABBR_REGEX.containsMatchIn(lower)
         return when {
             isDebit && !isCredit -> TransactionType.EXPENSE
             isCredit && !isDebit -> TransactionType.INCOME
             isDebit && isCredit -> {
-                if (lower.indexOf("debited") in 0..lower.indexOf("credited")) TransactionType.EXPENSE
+                val debIdx = lower.indexOf("debited")
+                val credIdx = lower.indexOf("credited")
+                if (debIdx >= 0 && (credIdx < 0 || debIdx < credIdx)) TransactionType.EXPENSE
                 else TransactionType.INCOME
             }
             else -> null
         }
+    }
+
+    fun extractBalancePaise(text: String): Long? {
+        val match = BALANCE_REGEX.find(text) ?: return null
+        val raw = match.groupValues[1].replace(",", "")
+        val rupees = raw.toDoubleOrNull() ?: return null
+        return (rupees * 100.0).roundToLong()
+    }
+
+    fun extractRefId(text: String): String {
+        return REF_REGEX.find(text)?.groupValues?.getOrNull(1)?.trim().orEmpty()
     }
 
     private fun extractAmountPaise(text: String): Long? {

@@ -24,12 +24,16 @@ object AutoDetectionEngine {
         val repo = app.repository
         val prefs = app.preferences.settings.value
 
-        // 1. Deduplicate identical or cross-source alerts within 5 minutes
-        val exactDup = db.transactionDao().findRecentDuplicate(
-            fingerprint = parsed.fingerprint,
-            timestamp = parsed.timestamp,
-            windowMillis = DEDUP_WINDOW_MS
+        val recentWindow = db.transactionDao().getInRange(
+            parsed.timestamp - DEDUP_WINDOW_MS,
+            parsed.timestamp + DEDUP_WINDOW_MS
         )
+
+        // 1. Deduplicate identical or cross-source alerts within 5 minutes,
+        //    but preserve distinct transactions that carry a different closing balance or UTR/Ref.
+        val exactDup = recentWindow.firstOrNull {
+            it.fingerprint == parsed.fingerprint && !isDistinctRealTransaction(it, parsed)
+        }
         if (exactDup != null) return@withContext
 
         val accounts = repo.getAllAccounts()
@@ -51,10 +55,9 @@ object AutoDetectionEngine {
         } ?: if (parsed.type == TransactionType.TRANSFER) accounts.firstOrNull { it.id != matchedAccount.id } else null
 
         // 2. Check cross-account Debit + Credit pair -> automatic Self-Transfer merge!
-        val recentSameAmount = db.transactionDao().getInRange(
-            parsed.timestamp - DEDUP_WINDOW_MS,
-            parsed.timestamp + DEDUP_WINDOW_MS
-        ).firstOrNull { it.amountPaise == parsed.amountPaise }
+        val recentSameAmount = recentWindow.firstOrNull {
+            it.amountPaise == parsed.amountPaise && !isDistinctRealTransaction(it, parsed)
+        }
 
         if (recentSameAmount != null) {
             val isOppositeBankPair = (recentSameAmount.type == TransactionType.EXPENSE && parsed.type == TransactionType.INCOME && recentSameAmount.accountId != matchedAccount.id) ||
@@ -81,8 +84,15 @@ object AutoDetectionEngine {
                 val betterMerchant = if (recentSameAmount.merchantName.startsWith("Bank") && !parsed.merchantName.startsWith("Bank")) {
                     parsed.merchantName
                 } else recentSameAmount.merchantName
-                if (betterMerchant != recentSameAmount.merchantName) {
-                    db.transactionDao().update(recentSameAmount.copy(merchantName = betterMerchant))
+                // Prefer explicit SMS credit/debit type if an earlier app notification guessed opposite on the same account
+                val correctedType = if (parsed.source == com.xpend.app.data.db.TransactionSource.SMS &&
+                    recentSameAmount.type != parsed.type
+                ) parsed.type else recentSameAmount.type
+                if (betterMerchant != recentSameAmount.merchantName || correctedType != recentSameAmount.type) {
+                    repo.updateTransaction(
+                        recentSameAmount,
+                        recentSameAmount.copy(merchantName = betterMerchant, type = correctedType)
+                    )
                 }
                 return@withContext
             }
@@ -193,4 +203,16 @@ object AutoDetectionEngine {
     }
 
     private fun String.containsAny(vararg terms: String): Boolean = terms.any { this.contains(it) }
+
+    private fun isDistinctRealTransaction(existing: TransactionEntity, incoming: ParsedTransaction): Boolean {
+        val existingBal = TransactionParser.extractBalancePaise(existing.rawMessage)
+        if (incoming.balancePaise != null && existingBal != null && incoming.balancePaise != existingBal) {
+            return true
+        }
+        val existingRef = TransactionParser.extractRefId(existing.rawMessage)
+        if (incoming.refId.isNotBlank() && existingRef.isNotBlank() && !incoming.refId.equals(existingRef, ignoreCase = true)) {
+            return true
+        }
+        return false
+    }
 }
